@@ -24,6 +24,14 @@ export interface StatusBarProps {
   costCompareNote?: string;
   /** 当前价格档位（v5.0 T7）：传值则在成本后标注「高峰价 / 空闲价」。 */
   priceTier?: PriceTier;
+  /**
+   * 成本算不出来时的替代文案（v5.6 候选 2 ②b）。
+   *
+   * 传了它就**不显示金额**，改为显示这句话（如「成本不可用（模型 auto 未能计价）」）。
+   * 为什么不退回 `¥0.0000`：那是「看起来正常、实际是假话」——用户会以为「本次没花钱」，
+   * 而真相是「我们没能算出花了多少」。**看起来不正常但说的是真话**更好（K15 同族）。
+   */
+  costUnavailableNote?: string;
 }
 
 /** 状态条：Provider + 模型名 + 输入/输出 token + 缓存命中 + 成本（元）。真实 usage 到达后显示真实值并标记。 */
@@ -40,23 +48,27 @@ export function StatusBar({
   fallbackNote,
   costCompareNote,
   priceTier,
+  costUnavailableNote,
 }: StatusBarProps) {
+  const costUnavailable = costUnavailableNote !== undefined;
   return (
     <Box flexDirection="column">
       <Box>
         <Text dimColor>
           {t().status.provider}: {providerName} │ {t().status.model}: {model} │ {t().status.tokens}:{' '}
           {inputTokens}/{outputTokens}
-          {isReal ? `（${t().status.real}）` : ''} │ {t().status.cost}: ¥{cost.toFixed(4)}
-          {t().status.yuan}
-          {priceTier !== undefined ? `（${tierLabel(priceTier)}）` : ''}
+          {isReal ? `（${t().status.real}）` : ''} │ {t().status.cost}:{' '}
+          {costUnavailable ? costUnavailableNote : `¥${cost.toFixed(4)}${t().status.yuan}`}
+          {/* 档位标注只在有金额时有意义：算不出价格时标「高峰价」等于假装知道 */}
+          {!costUnavailable && priceTier !== undefined ? `（${tierLabel(priceTier)}）` : ''}
           {mcpStatus !== undefined ? ` │ 🔌 ${mcpStatus}` : ''}
         </Text>
       </Box>
       {cacheHitTokens > 0 && (
         <Box>
           <Text dimColor>
-            💾 {t().status.cacheHit}: {cacheHitTokens} token（约 ¥{cacheHitCost.toFixed(4)}）
+            💾 {t().status.cacheHit}: {cacheHitTokens} token
+            {costUnavailable ? '' : `（约 ¥${cacheHitCost.toFixed(4)}）`}
           </Text>
         </Box>
       )}

@@ -2125,27 +2125,57 @@ export function App({
   const isLocalModel = providerName !== 'deepseek' && getModel(model) === undefined;
   // v5.0 T7：成本与价格档位标注用**同一时刻**，避免标签与数值取自不同档位（自相矛盾）
   const costAt = new Date();
-  const cost = isLocalModel
-    ? 0
-    : providerName === 'deepseek'
-      ? costFor(model, display.input, display.output, displayCacheHit, costAt)
-      : costForProvider(
-          providerName,
-          model,
-          display.input,
-          display.output,
-          displayCacheHit,
-          costAt,
-        );
-  const hitCost =
-    isLocalModel || providerName !== 'deepseek'
+  //
+  // ── v5.6 候选 2 ②b：成本计算必须有**边界**，不许把异常抛进 React 组件体 ──────
+  //
+  // 事故形态（实测）：`costFor('auto',…)` 抛「未知模型: auto」，而这段代码在 Ink 的
+  // 渲染路径上、**没有 try/catch** ⇒ 抛在组件体里 = 整个 TUI 树被打挂，
+  // 用户敲一次 `chat --model auto` 界面就没了（不是报错，是**没了**）。
+  //
+  // 层 1/层 2 已经从源头让 `model` 永远是具体 id，但**兜底仍必须有**：
+  // 「入口漏调」这类缺陷的每一个新入口都会以同样方式炸，而崩溃是**放大器**
+  // （用户裁决原话）。所以这里宁可多一层：
+  //   · 算不出来 ⇒ 不显示金额，显示「成本不可用」（**不退回 ¥0.0000**：
+  //     那是看起来正常、实际是假话——K15「回执本身变成假话」同族）；
+  //   · 异常细节写入 stderr 供报 issue，**不甩给用户**；
+  //   · TUI 照常渲染，用户可以继续用 `/model <id>` 换模型自救。
+  let cost = 0;
+  let hitCost = 0;
+  let costUnavailableNote: string | undefined;
+  try {
+    cost = isLocalModel
       ? 0
-      : cacheHitCostFor(model, displayCacheHit, costAt);
+      : providerName === 'deepseek'
+        ? costFor(model, display.input, display.output, displayCacheHit, costAt)
+        : costForProvider(
+            providerName,
+            model,
+            display.input,
+            display.output,
+            displayCacheHit,
+            costAt,
+          );
+    hitCost =
+      isLocalModel || providerName !== 'deepseek'
+        ? 0
+        : cacheHitCostFor(model, displayCacheHit, costAt);
+  } catch (err) {
+    costUnavailableNote = fmt(t().status.costUnavailable, { model });
+    // 细节走 stderr（不打断 TUI）。带 code 的错误一眼能看出是「我们漏了展开」还是别的。
+    console.error(
+      `[cost] 计价失败，状态条显示「成本不可用」：${err instanceof Error ? err.message : String(err)}`,
+    );
+    cost = 0;
+    hitCost = 0;
+  }
 
   // v4.0 M3 T3.2a：会话结束成本对比提示（非 DeepSeek Provider 且已有真实 usage 时显示）
   // 「本次消费 ¥x（openai），如用 deepseek 约 ¥y」；本地模型显示 0 成本提示
   const costCompareNote =
-    showReal && providerName !== 'deepseek' && phase !== 'streaming'
+    showReal &&
+    providerName !== 'deepseek' &&
+    phase !== 'streaming' &&
+    costUnavailableNote === undefined
       ? providerName === 'ollama'
         ? t().provider.costCompareLocal
         : fmt(t().provider.sessionCostCompare, {
@@ -2250,6 +2280,7 @@ export function App({
         mcpStatus={mcpSummary}
         fallbackNote={fallbackNote}
         costCompareNote={costCompareNote}
+        costUnavailableNote={costUnavailableNote}
         priceTier={isLocalModel ? undefined : priceTierFor(costAt)}
       />
     </Box>

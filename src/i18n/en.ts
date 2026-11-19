@@ -556,6 +556,14 @@ export const en = {
     yuan: '¥',
     real: 'actual',
     cacheHit: 'Cache hit',
+    /**
+     * Say the cost is unavailable instead of showing `¥0.0000` (v5.6 candidate 2 ②b).
+     *
+     * `¥0.0000` looks normal but is a lie — it tells the user "this run cost nothing"
+     * when the truth is "we could not price this run" (same family as K15's
+     * "the receipt itself becomes a lie"). Better to look odd and tell the truth.
+     */
+    costUnavailable: 'Cost unavailable (could not price model {model})',
   },
   /**
    * Price-tier labels (v5.0 K18 / D89).
