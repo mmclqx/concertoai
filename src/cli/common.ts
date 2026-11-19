@@ -9,7 +9,7 @@
 import os from 'node:os';
 import { fmt, t } from '../i18n';
 import { MAX_TURNS_CAP } from '../loop/loop';
-import { isAutoModel, resolveAutoStartModel, upgradeTargetFor } from '../model/auto';
+import { autoPresetNotice, isAutoModel, resolveAutoStartModel } from '../model/auto';
 import { getDefaultModel, getModel, listModels } from '../model/models';
 import { getActiveAccount, getApiKeyFor } from '../store/accounts';
 import type { MCPServerEntry } from '../store/config';
@@ -50,15 +50,9 @@ export function resolveModel(modelId: string | undefined): string {
   }
   if (isAutoModel(modelId)) {
     const start = resolveAutoStartModel();
-    const label = getModel(start)?.label ?? start;
-    // v5.6：入口层提示也要本地化 —— 它和 `/model auto` 的输出是**同一用户路径上的两句话**
-    // （这条在启动期打印），只修 slash 层等于让 en 用户先看到一行英文、再看到一行中文。
-    console.error(
-      fmt(t().modelCmd.resolveAutoNotice, {
-        label,
-        target: upgradeTargetFor(start)?.id ?? start,
-      }),
-    );
+    // v5.6：提示文案只在 `auto.ts` 定义一处（另一处触发点是启动期高峰决策，
+    // 见 `maybeSwitchModel`）——这里只负责「打印」这个副作用。
+    console.error(autoPresetNotice(start));
     return start;
   }
   const profile = getModel(modelId);

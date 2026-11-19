@@ -19,6 +19,7 @@
 import { createInterface } from 'node:readline';
 
 import { fmt, t } from '../i18n';
+import { autoPresetNotice, isAutoModel, normalizeModelValue } from '../model/auto';
 import { getDefaultModel } from '../model/models';
 import {
   type ConcertoAIConfig,
@@ -155,7 +156,36 @@ export async function maybeSwitchModel(
 ): Promise<PeakSwitchResult> {
   const config = options.config ?? (await loadConfig());
   const resolved = resolveConfig(config, options.cliModel);
-  const currentModel = resolved.model ?? getDefaultModel().id;
+  const rawModel = resolved.model ?? getDefaultModel().id;
+
+  // ── v5.6 候选 2 层 2：**先展开 `auto`，再决策** ────────────────────────
+  //
+  // 为什么顺序不能反（这是本层存在的全部理由）：
+  //   `currentModel` 同时承担**两个**职责 ——
+  //     ① 决策输入：要不要在高峰时段切到本地模型；
+  //     ② 用户可见文案的取值来源：「非交互环境，跳过高峰模型切换，**保持主模型 X**」。
+  //   不展开时 ② 会说「保持主模型 **auto**」——而**不存在叫 auto 的模型**。实测原文：
+  //     [高峰 strategy=ask]    model=auto  「…保持主模型 auto」
+  //     [高峰 strategy=ignore] model=auto  「…保持主模型 auto」
+  //     [对照：先展开]          model=deepseek-v4-flash 「…保持主模型 deepseek-v4-flash」
+  //   这违反 `common.ts` 里写下的前提：「模型值不能静默替换，否则用户不知道自己在为谁付费」。
+  //   —— 不展开同样违反了它，只是方向相反：**用户以为自己在用一个东西，那个东西不存在**。
+  //
+  // 与「绝不无监督自动升级」的关系（`auto.ts` 文件头写死的那条）：
+  //   **不冲突，因为两件事正交。**
+  //     · `auto → flash` 是「预设展开」：静态的、可预测的、每次都一样，**没有花钱放大**；
+  //     · 高峰切换是**用户显式配置的策略**（ask / switch / ignore），不是「系统替我升级」；
+  //     · 真正的「升级」（换更贵档）全程仍只由用户 `/model <id>` 确认触发。
+  //   展开也不会让「高峰 switch 策略失效」：展开只改 `currentModel` 的**取值**，
+  //   而 `strategy` 分支照原样跑 —— 实测 `strategy=switch` 时仍切到 ollama 模型。
+  const currentModel = normalizeModelValue(rawModel) ?? rawModel;
+  // 未知模型（`normalizeModelValue` 返 undefined）保持原样：**不在这里静默改成默认档**，
+  // 让下游 `resolveModel` 去报错退出（那里有可用模型列表，能回答「下一步敲什么」）。
+  if (isAutoModel(rawModel)) {
+    // 提示与 `resolveModel` 共用 `auto.ts` 里的同一个模板（只打印一次，不重复定义文案）
+    (options.log ?? ((message: string) => console.log(message)))(autoPresetNotice(currentModel));
+  }
+
   return applyPeakStrategy({
     currentModel,
     strategy: resolved.peakTimeStrategy,

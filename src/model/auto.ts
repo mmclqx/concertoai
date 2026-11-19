@@ -152,6 +152,26 @@ export function switchDirection(fromModelId: string, toModelId: string): SwitchD
 }
 
 /**
+ * `auto` 被展开成具体模型时给用户的那句提示（**只产出文本，不打印、不改全局**）。
+ *
+ * 为什么要有这个函数（v5.6 候选 2 层 2）：
+ *   「auto 被展开」这件事现在有两个触发点 —— ① CLI 入口的 `resolveModel`（common.ts）；
+ *   ② 启动期的高峰切换决策（`maybeSwitchModel`，它必须用**具体模型**做决策与回显）。
+ *   两处各写一遍模板 = 同一句话两个真相源，改一处另一处立刻变过期说法
+ *   （与 v5.3 N4「round-trip 两侧各测各的」、项目里反复出现的「同一事实多处解析」同族）。
+ *
+ * 硬要求：这句话必须说清「用的是哪个模型」+「不会自动升级」——
+ * 用户最怕「说好省钱结果偷偷用了贵的」（同 `buildAutoPolicyGuide` 的口径）。
+ */
+export function autoPresetNotice(startModelId: string = resolveAutoStartModel()): string {
+  const label = getModel(startModelId)?.label ?? startModelId;
+  return fmt(t().modelCmd.resolveAutoNotice, {
+    label,
+    target: upgradeTargetFor(startModelId)?.id ?? startModelId,
+  });
+}
+
+/**
  * auto 预设的策略说明（给用户看的「这是什么、会怎么花钱」）。
  *
  * 硬要求：说明里必须出现「不会自动升级」这句话——
