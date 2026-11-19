@@ -102,10 +102,44 @@ export function priceTierFor(at: Date = new Date()): PriceTier {
   return isPricingPeakTime(at) ? 'peak' : 'offpeak';
 }
 
-/** 取某模型在指定档位下的价格集；未知模型抛错。 */
+/**
+ * `auto` 预设被当成具体模型 id 用时的错误（**内部不变量违规**，不是用户配置错）。
+ *
+ * 为什么要有独立类型而不是复用 `未知模型: auto`（v5.6 候选 2 ②a）：
+ *   两种错在屏幕上一模一样，但**责任方完全不同** ——
+ *     · `未知模型: gpt-9` ⇒ 用户把模型名写错了，该让他改配置；
+ *     · `auto` 走到计价 ⇒ **我们的入口漏了展开**，用户什么都没做错。
+ *   用同一句话会把用户引向「我是不是配错了」（实测原报错就是 `未知模型: auto`）。
+ *
+ * `code` 是给程序判断的（与语言无关，UI 层据此显示本地化的「成本不可用」）；
+ * `message` 只用于日志与单测，**不该直接展示给用户**——故本文件仍保持零 i18n 依赖。
+ */
+export class AutoNotExpandedError extends Error {
+  readonly code = 'AUTO_NOT_EXPANDED';
+  constructor(modelId: string) {
+    super(
+      `auto 预设未展开：priceFor 收到 '${modelId}'，但 auto 不是模型 id。` +
+        '入口层（resolveRuntimeProvider / maybeSwitchModel）必须先展开成起始档——' +
+        '这是内部错误，不是配置问题。',
+    );
+    this.name = 'AutoNotExpandedError';
+  }
+}
+
+/** 取某模型在指定档位下的价格集；未知模型抛错（`auto` 抛专属的 `AutoNotExpandedError`）。 */
 export function priceFor(modelId: string, tier: PriceTier): PriceSet {
   const model = getModel(modelId);
   if (model === undefined) {
+    // 先判 auto：它的错因是「我们的入口漏调」，与「用户写错模型名」责任方不同。
+    //
+    // 这里**内联比较而不 import `AUTO_MODEL`**：`auto.ts` 已经 import 本文件，
+    // 反向 import 会形成 `models ⇄ auto` 循环依赖。两边的同值关系由用例钉住
+    // （`tests/model/models-auto-error.test.ts` 用 `AUTO_MODEL` 调 `priceFor`，
+    // 一旦常量改成别的值，那条用例立刻红，逼着这里同步）——
+    // 「靠测试钉同值」比「靠 import 强绑定但引入环」更安全。
+    if (modelId.trim().toLowerCase() === 'auto') {
+      throw new AutoNotExpandedError(modelId);
+    }
     throw new Error(`未知模型: ${modelId}`);
   }
   return tier === 'peak' ? model.peak : model.offPeak;
