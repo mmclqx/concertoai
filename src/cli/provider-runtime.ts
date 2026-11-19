@@ -99,6 +99,29 @@ export async function resolveRuntimeProvider(
           : undefined;
   }
 
+  // ── v5.6 候选 2 层 1：`auto` 预设必须在这里展开（唯一解析点） ──────────
+  //
+  // 为什么放在这个函数里、而不是各命令的装配层：
+  //   `auto` 不是模型 id，它是「起始档 + 手动一键切」的**预设**。凡把它当 id 用都会炸：
+  //   `priceFor('auto')` 抛「未知模型」（实测），而 `App.tsx` 的成本计算在 Ink 渲染路径上、
+  //   **没有 try/catch** ⇒ 抛在 React 组件体里 = 整棵 TUI 被打挂，用户敲一次
+  //   `chat --model auto` 界面就没了（v5.6 候选 2）。
+  //
+  //   修法不是「在 chat 里补一句」——`resolveRuntimeProvider` 是 chat 与 run **共用**的
+  //   运行时解析入口，而「三动词」那条链在 `resolveVerbRuntime` 里自己展开了一次
+  //   （同一事实两处各解析，本项目反复踩的坑）。把展开挪到这一层：
+  //     · chat / run / 三动词 全部一次覆盖（新入口天然继承，不必记得补）；
+  //     · 上层拿到的一定是**具体模型 id**，成本、tokenizer、上下文窗、子代理全都不会
+  //       再遇到 `'auto'`（它们都直接吃 `model` 字符串）。
+  //
+  // 纪律（与 K14 同口径）：**只有 deepseek 才展开**。`gpt-4o-mini` / `llama3` 不在
+  // DeepSeek 模型表里，`resolveModel()` 会判未知然后 `process.exit(1)`，非 DeepSeek
+  // 用户会被「未知模型」挡死。非 deepseek 的 `auto` 没有意义（它就等于用户配错），
+  // 原样透传即可。
+  if (provider === 'deepseek') {
+    model = resolveModel(model);
+  }
+
   // apiKey：deepseek 走现有链（CLI > env > active account > config）；
   // openai 走 config providers.openai.apiKey > accounts/openai；ollama 本地空。
   let apiKey = '';
@@ -211,9 +234,12 @@ export async function resolveVerbRuntime(
     ...(options.apiKey !== undefined ? { apiKey: options.apiKey } : {}),
     ...(options.accountsRoot !== undefined ? { accountsRoot: options.accountsRoot } : {}),
   });
-  // DeepSeek 走模型表校验（`auto` 展开 + 未知模型立刻报错退出）；其他 provider 原样用
-  const model = resolved.provider === 'deepseek' ? resolveModel(resolved.model) : resolved.model;
-  return { ...resolved, model, officialEndpoint: isOfficialDeepSeekEndpoint(resolved.baseUrl) };
+  // v5.6 候选 2：`auto` 展开**已上移**到 `resolveRuntimeProvider`（唯一解析点）。
+  // 这里曾有一行 `resolved.provider === 'deepseek' ? resolveModel(resolved.model) : ...`，
+  // 就是「同一事实两处各解析」的第二份：它让三动词看起来是好的，而 chat / run 走底层
+  // 那条路没有展开 ⇒ `priceFor('auto')` 抛错打挂 Ink 树。**不要再写第二份**：
+  // 想加展开就去 `resolveRuntimeProvider` 加，它对所有入口生效。
+  return { ...resolved, officialEndpoint: isOfficialDeepSeekEndpoint(resolved.baseUrl) };
 }
 
 /**
@@ -293,10 +319,22 @@ export interface VerbClientResolution {
 export async function resolveVerbClient(
   options: VerbClientOptions = {},
 ): Promise<VerbClientResolution> {
+  // ── v5.6 候选 2：本函数有 **三条出口**，只有 runtime 那条经过 `resolveRuntimeProvider` 的展开。
+  //   另外两条（注入 client / 只给 apiKey）原先写的是 `options.model ?? resolveModel(undefined)`——
+  //   `??` 只在 `undefined` 时兜底，于是 `-m auto` 时 'auto' 会**原样漏出去**，一路进成本回执
+  //   （K15 同族：回执变成假话）。这是层 1 用例写出来才发现的第三、第四处漏点，
+  //   与 chat 的崩溃同族但更隐蔽（不崩，只是金额算不出来）。
+  //
+  //   口径统一为「**只要是从这里出去的模型，一定是具体 id**」：undefined / 空串 → 默认档，
+  //   `auto` → 起始档，已知 id → 原样，未知 → `resolveModel` 里报错退出（与三动词一致）。
+  const requestedModel =
+    options.model === undefined || options.model === ''
+      ? resolveModel(undefined)
+      : resolveModel(options.model);
   if (options.client !== undefined) {
     return {
       client: options.client,
-      model: options.model ?? resolveModel(undefined),
+      model: requestedModel,
       officialEndpoint: true,
       provider: 'injected',
     };
@@ -318,7 +356,7 @@ export async function resolveVerbClient(
               apiKey,
               ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
             }),
-      model: options.model ?? resolveModel(undefined),
+      model: requestedModel,
       officialEndpoint: true,
       provider: 'deepseek',
     };
