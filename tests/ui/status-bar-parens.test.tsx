@@ -27,8 +27,7 @@
 import { render } from 'ink-testing-library';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { fmt, setLocale, t } from '../../src/i18n';
-import { tierLabel } from '../../src/i18n';
+import { fmt, setLocale, t, tierLabel } from '../../src/i18n';
 import { StatusBar } from '../../src/ui/StatusBar';
 
 const countOf = (haystack: string, needle: string): number => haystack.split(needle).length - 1;

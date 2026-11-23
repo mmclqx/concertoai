@@ -1159,6 +1159,11 @@ export const en = {
   },
   ui: {
     thinking: 'Thinking',
+    // v5.6 candidate 3 ③: message role labels (previously hard-coded `'你'` / `'助手'` / `'工具'`
+    // in the render path of `App.tsx`). Presentation fact -> belongs to i18n.
+    roleUser: 'You',
+    roleAssistant: 'Assistant',
+    roleTool: 'Tool',
     toolRunning: 'Running tool: {name}',
     // v5.1 T2.2: step counter (deliberately no total -- the loop cannot know it up front)
     toolStep: 'Step {n} · {text}',

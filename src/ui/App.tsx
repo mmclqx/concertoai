@@ -272,7 +272,15 @@ const MessageLine = memo(function MessageLine({
   messages: ChatMessage[];
   messageIndex: number;
 }) {
-  const prefix = message.role === 'user' ? '你' : message.role === 'assistant' ? '助手' : '工具';
+  // v5.6 候选 3 ③：角色标签进词典（原先这里写死 你 / 助手 / 工具 三个中文字面量，
+  // en 用户的会话里就出现「英文正文 + 中文标签」）。
+  const uiLabels = t().ui;
+  const prefix =
+    message.role === 'user'
+      ? uiLabels.roleUser
+      : message.role === 'assistant'
+        ? uiLabels.roleAssistant
+        : uiLabels.roleTool;
   const color =
     message.role === 'user' ? 'cyan' : message.role === 'assistant' ? 'green' : 'yellow';
   const body = message.content ?? '';
@@ -327,7 +335,7 @@ const MessageLine = memo(function MessageLine({
     // 其他工具：只显示工具名
     return (
       <Box>
-        <Text dimColor>{toolName ?? '工具'}</Text>
+        <Text dimColor>{toolName ?? uiLabels.roleTool}</Text>
       </Box>
     );
   }
