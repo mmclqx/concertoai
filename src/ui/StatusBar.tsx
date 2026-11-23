@@ -1,6 +1,6 @@
 import { Box, Text } from 'ink';
 
-import { t, tierLabel } from '../i18n';
+import { fmt, t, tierLabel } from '../i18n';
 import type { PriceTier } from '../model/models';
 
 export interface StatusBarProps {
@@ -58,7 +58,9 @@ export function StatusBar({
           {t().status.provider}: {providerName} │ {t().status.model}: {model} │ {t().status.tokens}:{' '}
           {inputTokens}/{outputTokens}
           {isReal ? `（${t().status.real}）` : ''} │ {t().status.cost}:{' '}
-          {costUnavailable ? costUnavailableNote : `¥${cost.toFixed(4)}${t().status.yuan}`}
+          {costUnavailable
+            ? costUnavailableNote
+            : fmt(t().status.costValue, { cost: cost.toFixed(4) })}
           {/* 档位标注只在有金额时有意义：算不出价格时标「高峰价」等于假装知道 */}
           {!costUnavailable && priceTier !== undefined ? `（${tierLabel(priceTier)}）` : ''}
           {mcpStatus !== undefined ? ` │ 🔌 ${mcpStatus}` : ''}

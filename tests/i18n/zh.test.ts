@@ -47,6 +47,9 @@ describe('zh 文案表', () => {
   it('输入框与状态条文案存在', () => {
     expect(zh.prompt.placeholder).toContain('Enter');
     expect(zh.status.cost).toBe('成本');
-    expect(zh.status.yuan).toBe('元');
+    // v5.6 候选 3 ①（甲方案）：`¥` 收进模板、`yuan` 键删除。
+    // 断言**行为**（给定 cost ⇒ 渲染成什么）而不是抄一份字面量：
+    // 产品改措辞时这里不该假红，但「多拼一个单位」必须真红。
+    expect(fmt(zh.status.costValue, { cost: '1.2345' })).toBe('¥1.2345');
   });
 });

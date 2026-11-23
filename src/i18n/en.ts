@@ -553,7 +553,18 @@ export const en = {
     model: 'Model',
     tokens: 'token',
     cost: 'Cost',
-    yuan: '¥',
+    /**
+     * Money template (v5.6 candidate 3 ①, option A): the `¥` lives in the template,
+     * **it is not appended by code any more**.
+     *
+     * Previously `StatusBar.tsx` did `` `¥${cost.toFixed(4)}${t().status.yuan}` `` — a
+     * hardcoded `¥` prefix plus a `yuan` suffix that is itself a currency unit
+     * (zh=`'元'` / en=`'¥'`) ⇒ the en screen read `¥0.0000¥`. One template, one unit.
+     *
+     * `{cost}` is passed in already formatted by the caller (decimal places are a
+     * presentation decision and stay at the call site).
+     */
+    costValue: '¥{cost}',
     real: 'actual',
     cacheHit: 'Cache hit',
     /**
