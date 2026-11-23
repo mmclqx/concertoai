@@ -568,6 +568,23 @@ export const en = {
     real: 'actual',
     cacheHit: 'Cache hit',
     /**
+     * Bracket template (v5.6 candidate 3 ②): **the bracket shape is a language
+     * decision, not something the component hardcodes**.
+     *
+     * `StatusBar.tsx` used to write full-width `（…）` at three sites (:60 real marker,
+     * :63 price tier, :71 cache-hit amount), so the en screen read
+     * `Cost: ¥0.0000（off-peak hours）` — full-width brackets inside an English sentence.
+     * All three now share this one template: zh full-width, en half-width (with a leading
+     * space, which is how parentheses sit inside English text).
+     *
+     * Not split into `left`/`right` keys on purpose: then every call site would
+     * concatenate its own pair, and "changed one, forgot the other" could not be caught.
+     * One template ⇒ changing the shape is a one-line change.
+     */
+    paren: ' ({inner})',
+    /** Amount on the cache-hit line (v5.6 candidate 3 ②): inner text only; `paren` wraps it. */
+    cacheHitApprox: 'approx. ¥{cost}',
+    /**
      * Say the cost is unavailable instead of showing `¥0.0000` (v5.6 candidate 2 ②b).
      *
      * `¥0.0000` looks normal but is a lie — it tells the user "this run cost nothing"

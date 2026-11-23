@@ -57,12 +57,14 @@ export function StatusBar({
         <Text dimColor>
           {t().status.provider}: {providerName} │ {t().status.model}: {model} │ {t().status.tokens}:{' '}
           {inputTokens}/{outputTokens}
-          {isReal ? `（${t().status.real}）` : ''} │ {t().status.cost}:{' '}
+          {isReal ? fmt(t().status.paren, { inner: t().status.real }) : ''} │ {t().status.cost}:{' '}
           {costUnavailable
             ? costUnavailableNote
             : fmt(t().status.costValue, { cost: cost.toFixed(4) })}
           {/* 档位标注只在有金额时有意义：算不出价格时标「高峰价」等于假装知道 */}
-          {!costUnavailable && priceTier !== undefined ? `（${tierLabel(priceTier)}）` : ''}
+          {!costUnavailable && priceTier !== undefined
+            ? fmt(t().status.paren, { inner: tierLabel(priceTier) })
+            : ''}
           {mcpStatus !== undefined ? ` │ 🔌 ${mcpStatus}` : ''}
         </Text>
       </Box>
@@ -70,7 +72,11 @@ export function StatusBar({
         <Box>
           <Text dimColor>
             💾 {t().status.cacheHit}: {cacheHitTokens} token
-            {costUnavailable ? '' : `（约 ¥${cacheHitCost.toFixed(4)}）`}
+            {costUnavailable
+              ? ''
+              : fmt(t().status.paren, {
+                  inner: fmt(t().status.cacheHitApprox, { cost: cacheHitCost.toFixed(4) }),
+                })}
           </Text>
         </Box>
       )}
