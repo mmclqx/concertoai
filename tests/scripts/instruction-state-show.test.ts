@@ -31,7 +31,27 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * spawn 类用例的显式超时（**2026-11-25 实测复发的已知坑**）。
+ *
+ * 本文件每条用例要起 **多次真实 Node 进程**（`runCli` 一次 ~300–600ms，`update` 那条
+ * 连起 4 次）。vitest 默认 `testTimeout` 是 **5000ms**，在 `npm run verify` 的
+ * 201 文件并发满载下会超 ⇒ 报 `Test timed out in 5000ms`，而**产品一行代码都没错**。
+ *
+ * 实测读数（2026-11-25，同一份代码跑 6 次全量）：
+ * 第 4 次红在这条「判据有 evidence 时显示 PASS/FAIL 与时间」（5056ms），
+ * 其余 5 次全绿；单跑 12/12 绿。前车见 `tests/cli/commander-errors.test.ts` 里
+ * 2026-11-05 那段注释：「这类超时不是 flaky 的免责理由，它是**红灯不可信**」——
+ * 每次全量随机红 1 条，真回归会被淹没在噪声里。
+ *
+ * ⚠️ 抬高阈值**不影响断言强度**（断言仍只看 stdout/退出码/副作用），只是别让
+ * 「机器忙」被读成「功能坏了」。
+ */
+const SPAWN_TIMEOUT_MS = 30_000;
+
+vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS });
 
 const SCRIPT = path.resolve(process.cwd(), 'scripts/instruction-state.mjs');
 const REPO_ROOT = process.cwd();
