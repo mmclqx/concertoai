@@ -196,10 +196,19 @@ describe('en 下全英文、零 CJK（同用例先自证 zh 侧确有 CJK）', (
     ];
     for (const args of cases) {
       const { zh, en } = runBoth(args);
+      const label = args.join(' ');
       // 探针通电：zh 侧真的输出中文（否则下面的「en 无 CJK」可能因两边都空而空转）
-      expect(zh.stderr, `zh 侧应有中文: ${args.join(' ')}`).toMatch(CJK);
-      expect(en.stderr, `en 侧不应有中文: ${args.join(' ')}`).not.toMatch(CJK);
-      expect(en.stderr.trim().length).toBeGreaterThan(0);
+      expect(zh.stderr, `zh 侧应有中文: ${label}`).toMatch(CJK);
+      expect(en.stderr, `en 侧不应有中文: ${label}`).not.toMatch(CJK);
+      // 失败信息必须能**归因**（2026-11-24 实测）：这条原先没有 message，全量跑红时只报
+      // 「expected 0 to be greater than 0」，看不出是哪条命令、也分不清是「产品没打印」
+      // 还是「子进程压根没起来」（后者 `runCli` 里 `status = -1`、stderr 空）。
+      // 两种情况修法完全相反（改产品 vs 改测试/放宽并发），所以退出码必须进消息。
+      expect(
+        en.stderr.trim().length,
+        `en 侧 stderr 为空: \`concertoai ${label}\`（退出码 ${en.status}；` +
+          '`-1` = 子进程未正常起来／被信号带走，不是产品文案缺失）',
+      ).toBeGreaterThan(0);
     }
   });
 });
