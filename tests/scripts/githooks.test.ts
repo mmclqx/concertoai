@@ -43,10 +43,32 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const REPO_ROOT = process.cwd();
 const HOOK_PATH = path.join(REPO_ROOT, '.githooks', 'prepare-commit-msg');
+
+/**
+ * spawn 类用例的显式超时（**2026-11-25 满载实测咬到**，候选 6 的第三个实例）。
+ *
+ * 本文件每条用例都在临时仓里跑**真实的 `git commit`**（`git init` + 若干 `git config` +
+ * 基线提交 + 被测提交），单条 ~1–3s；性能预算那条要跑 **10 次提交 + 2 个仓**。
+ * vitest 默认 `testTimeout` 是 **5000ms**，201 文件并发满载下会超。
+ *
+ * 实测读数（2026-11-25，两个全量并发跑）：三条同时红，且**全是超时**、不是断言 ——
+ * `status=in_progress ⇒ 打出进度…` / `**提醒不得进入提交信息**` / `status=done ⇒ **静默**`。
+ * 同族前两例：`tests/scripts/instruction-state-show.test.ts`（`c020a11`）、
+ * `tests/cli/doctor-readonly.test.ts`（`362fc83`）——**修一个冒一个**，故本轮把咬到的三个都治了。
+ *
+ * ⚠️ 抬高阈值**不改判据**：本文件判据是 stderr 内容 / 提交信息 / 退出码，超时与它们无关。
+ * ⚠️ **另一处已知风险（未改，只登记）**：性能预算那条的 `delta < 300ms` 衡量的是「有无状态
+ * 文件」的**中位差**，满载下两侧都会被拉长；本轮没观测到它红，但它不属「超时」类，
+ * 抬 `testTimeout` 治不了它 —— 已写进看板候选 6，需用户裁决是否给该条单独放宽或改口径。
+ */
+const SPAWN_TIMEOUT_MS = 60_000;
+
+vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS });
+
 const REAL_HOOK = fs.readFileSync(HOOK_PATH, 'utf8');
 
 /** 被测 hook 的临时副本路径（每个用例一个仓，互不干扰）。 */
