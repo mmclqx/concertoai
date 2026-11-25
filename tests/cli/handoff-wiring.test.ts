@@ -28,7 +28,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * spawn 类用例的显式超时（**2026-11-25 并发满载实测咬到**，候选 6 的第五个实例）。
+ *
+ * 本文件要起真实 Node + tsx 子进程验证四个退出出口（单次 ~1–3s）。vitest 默认
+ * `testTimeout` 是 **5000ms**，两个全量并发跑时会超 ⇒ `Error: Test timed out in 5000ms`。
+ *
+ * 实测读数：并发探针下先后红了两组 ——「子进程打印的 `handoffPath(cwd)` 落在临时 home 内」
+ * 与「`consumeHandoff` 在真进程里给出 notice」；另一组是「未捕获异常 ⇒ ④ 栏是「异常退出」」。
+ * 全是超时、不是断言（单跑全绿）。同族前四例见 `instruction-state-show` / `doctor-readonly` /
+ * `githooks` / `instruction-state`。
+ *
+ * ⚠️ 抬高阈值**不改判据**：验收看的是交接单四栏内容与退出码，超时与它们无关。
+ */
+const SPAWN_TIMEOUT_MS = 60_000;
+
+vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS });
 
 const REPO_ROOT = process.cwd();
 const TSX = path.join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');

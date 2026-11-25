@@ -28,7 +28,23 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * spawn 类用例的显式超时（**2026-11-25 并发满载实测咬到**，候选 6 的第四个实例）。
+ *
+ * 本文件 100 条用例几乎每条都起真实 Node 进程跑 `scripts/instruction-state.mjs`
+ * （单次 ~100–400ms，阶梯自证 / dedup 那几条要连起多次）。vitest 默认 `testTimeout`
+ * 是 **5000ms**，两个全量并发跑时超 ⇒ `Error: Test timed out in 5000ms`，**产品无错**。
+ *
+ * 实测读数：并发探针下红的是「**exit 0 但输出缺 expectContains 标记 ⇒ exit 20**」这条
+ * （单跑 100/100 绿）。同族前三例见 `instruction-state-show` / `doctor-readonly` / `githooks`。
+ *
+ * ⚠️ 抬高阈值**不改判据**：本文件断言的是退出码与回显内容，超时与它们无关。
+ */
+const SPAWN_TIMEOUT_MS = 60_000;
+
+vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS });
 
 const SCRIPT = path.resolve(process.cwd(), 'scripts/instruction-state.mjs');
 const REPO_ROOT = process.cwd();
