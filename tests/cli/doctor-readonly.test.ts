@@ -34,7 +34,27 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * spawn 类用例的显式超时（**2026-11-25 满载实测咬到**，候选 6 的第二个实例）。
+ *
+ * 本文件每条用例都要起真实 Node + tsx 进程（`spawnSync(process.execPath, [TSX, CLI, …])`，
+ * 单次约 1s；`--metrics` / `--vscode` 还要再起一次）。vitest 默认 `testTimeout` 是
+ * **5000ms**，在 `npm run verify` 的 201 文件并发满载下会超。
+ *
+ * 实测读数（2026-11-25，两个全量并发跑，复现率最高的一档）：
+ * 三条同时红，且**全是超时**、不是断言：
+ *   `v3 配置 + 无 Key ⇒ 不迁移、不备份` / `v3 配置 + --metrics ⇒ 不写盘` /
+ *   `v3 配置 + --vscode ⇒ 不写盘` —— 每条都是 `Error: Test timed out in 5000ms`。
+ * 同族的第一次实测见 `tests/scripts/instruction-state-show.test.ts`（单进程满载下偶发 1 条）。
+ *
+ * ⚠️ 抬高阈值**不改判据**：本文件的判据是**磁盘事实**（`config.json` 的 sha256 +
+ * 有无 `config.v3.bak`），超时与它无关；放宽的只是「机器忙时别把等待读成功能坏了」。
+ */
+const SPAWN_TIMEOUT_MS = 60_000;
+
+vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS });
 
 const REPO_ROOT = process.cwd();
 const CLI = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');
