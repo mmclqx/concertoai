@@ -42,6 +42,7 @@
 | `CONCERTOAI_AGENT=concertoai-loop`（`npm run verify`，含 build/lint/typecheck/check:tests） | 201 | 2906 | ✅ 全绿 |
 | `LUMEN_LOCALE=en`（第一次） | 200 绿 / 1 红 | 2905 / 2906 | ❌ **1 红**：`tests/cli/commander-errors.test.ts`（`en.stderr` 为空） |
 | `LUMEN_LOCALE=en`（补 message 后复跑 ×2） | 201 | 2906 | ✅ 全绿 |
+| **终态**：`instruction-state update --set-status done` 现跑 7 条判据 | — | — | ✅ **7 条全部 exit 0**（含 C4a/C4b/C4c 三次 verify 各现跑一次，head=`150bbe2`） |
 
 基线对照：`198 文件 / 2894 用例` ⇒ 本轮 **+3 文件 / +12 用例**（① 4 + ② 4 + ③ 4），逐笔对得上。
 
@@ -66,8 +67,52 @@
 
 ---
 
-## 四、未做 / 边界
+## 四、收尾时发现的第二个问题：全量「偶发红」是**超时**，不是产品错
+
+这一步本该只是「跑三次 verify」，结果跑了 **十几次**。如实记，因为「重跑到绿」有坑。
+
+### 4.1 现象链
+
+| # | 观察 | 推断 | 是否成立 |
+|---|---|---|---|
+| 1 | 第一次 `LUMEN_LOCALE=en` 全量红 1 条（`commander-errors` 的 `en.stderr` 为空），单跑 12/12 绿 | 偶发、负载相关 | 成立，但**当时无法归因**（断言无 message） |
+| 2 | 补 message 后 en 全量复跑 ×2 全绿 | 想收工 | **危险**：这正是「重跑到绿」 |
+| 3 | `instruction-state` 的判据又红两次（C4c / C4b），证据文件只有一行「退出码=1」 | 判据不可诊断 | 成立 → 候选 7 |
+| 4 | 自己连跑 6 次全量：第 4 次红在 `instruction-state-show` 的 `Test timed out in 5000ms` | 是超时，不是断言 | 成立 → 候选 6 |
+| 5 | 写并发探针（两个全量同跑）复现：`doctor-readonly` 3 条超时 → 治 → `githooks` 3 条超时 → 治 → `instruction-state` + `handoff-wiring` → 治 | 「修一个冒一个」 | 成立，共 **6 个文件** |
+
+### 4.2 治了什么（判据一律不变）
+
+| 文件 | 阈值 | 依据 |
+|---|---|---|
+| `tests/scripts/instruction-state-show.test.ts` | 30s | 单进程满载下第 4 次全量红 |
+| `tests/cli/doctor-readonly.test.ts` | 60s | 并发探针下 3 条同红 |
+| `tests/scripts/githooks.test.ts` | 60s | 并发探针下 3 条同红 |
+| `tests/scripts/instruction-state.test.ts` | 60s | 并发探针下 1 条红 |
+| `tests/cli/handoff-wiring.test.ts` | 60s | 并发探针下 3 条红 |
+| （`tests/cli/commander-errors.test.ts`） | 30s | 2026-11-05 既有先例，未动 |
+
+治完后**并发探针 4 次全绿**（2 轮 × 2 个全量同跑，比判据的串行环境更狠）。
+
+### 4.3 尺子坏了两次（同一类：注入/扫描口径太窄）
+
+1. **扫描口径**：登记候选 6 时只找 `spawnSync(process.execPath` ⇒ 漏掉 spawn `git` / `npx`
+   的文件（`githooks.test.ts` 就这样漏了），看板一度写「剩 9 个」。按宽口径重扫是
+   **19 个 / 已治 6 / 剩 13**，已改正并留痕。**错的清单比没有清单更坏**。
+2. **一次手误**：编辑 `githooks.test.ts` 时误删了 `HOOK_PATH` 常量（随后 `typecheck` 立刻红），
+   已还原 —— 记下来是因为「删一行看着无害」正是这类改动的高频翻车点。
+
+---
+
+## 五、未做 / 边界
 
 1. **候选 5**（非 deepseek provider 传 `auto` 原样透传）仍未开工，用户已选取向 ①，**本轮未夹带**。
-2. `src/loop/context.ts:239` 的 `助手` / `工具结果` / `系统` 是**发给模型的摘要 prompt** 里的分隔前缀，不是屏幕文本 —— 不在本候选范围，未改（改它会动模型输入，需单独评估）。
-3. `package.json` 版本号仍是 **5.4.0**：v5.5 / v5.6 的修复尚未落成版本，发版另行排期。
+2. **候选 6 剩 13 个文件**未动（`spawner` / `verbs-guard` / `endpoint-unreachable` / `missing-key` /
+   `preflight` / `auto-low-option` / `check` / `freeze` / `help` / `review` / `auto-approve` /
+   `suggestion` / `platform-e2e`）—— 它们还没被实测咬到，按「只治有证据的」不夹带；
+   「逐文件加 vs 全局 `testTimeout`」的口径选择待用户裁决。
+3. **候选 7**（判据失败时吞掉 verify 输出）只登记未改：改判据属工具行为变更，
+   需 `--supersede-criterion --approved-by user`。
+4. `src/loop/context.ts:239` 的 `助手` / `工具结果` / `系统` 是**发给模型的摘要 prompt** 里的
+   分隔前缀，不是屏幕文本 —— 不在本候选范围（改它会动模型输入）。
+5. `package.json` 版本号仍是 **5.4.0**：v5.5 / v5.6 的修复尚未落成版本，发版另行排期。
