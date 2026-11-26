@@ -1871,3 +1871,132 @@ describe('dedup：查重（唯一「硬」的防线：产物 + 判据，不依�
     }
   });
 });
+
+// ── 候选 7 B 层：失败可归因（摘要带信号行 + 屏上给证据全文路径） ──────
+//
+// 病：三条 verify 判据失败 65 次，证据日志全文只有一句「退出码=1」，
+// 「哪个用例红了 / 是超时还是断言」查不到 ⇒ 本轮为此多跑 6 次全量。
+//
+// 这组用例对着的废实现（每条都能悄悄变绿）：
+//
+// | 废实现 | 会被哪条抓住 |
+// |---|---|
+// | 摘要仍只取首行 | 「失败摘要含信号行」 |
+// | 摘要靠「抄一段尾巴」冒充信号行 | 「信号行在尾部窗口之外仍必须进摘要」 |
+// | 摘要只留信号行、把三个既有前缀挤掉 | 既有的「超时 / 未入库」两条用例 |
+// | 失败时不给证据全文路径 | 「屏上给出证据全文：且文件真的存在」 |
+// | 通过时也打诊断（把成本加在绿上） | 「通过时摘要不含信号行 / 不打路径」 |
+describe('候选 7 B 层：失败摘要可归因', () => {
+  /**
+   * **真造** 300 行输出：第 20 行是失败信号，第 300 行是尾部标记，exit 1。
+   *
+   * 为什么要真造：若信号行恰好落在「尾部窗口」内，本组用例测的就成了「抄尾巴」，
+   * 与「摘要带信号行」是两件事——这正是用户点名要防的假绿。
+   */
+  const noisyFailure = (id = 'C1') => ({
+    id,
+    desc: '300 行输出，失败信号在第 20 行',
+    check:
+      "node -e \"for(let i=1;i<=300;i++){if(i===20)console.error('Error: Test timed out in 5000ms.');else if(i===300)console.log('TAIL-END-MARKER');else console.log('line-'+i);}process.exit(1)\"",
+    expectContains: [],
+    covers: [],
+  });
+
+  it('失败 ⇒ 摘要含信号行，且**不是抄尾巴**（尾部末行不进摘要）', () => {
+    expect(writeBase({ doneCriteria: [noisyFailure()] }).code).toBe(0);
+    const r = runCli(['check']);
+    expect(r.code).toBe(20);
+    const evidence = readState().evidence.at(-1);
+    expect(evidence.digest).toContain('信号行');
+    expect(evidence.digest).toContain('Test timed out in 5000ms.');
+    // 否定面：尾部最后一行不该出现在摘要里（那说明实现只是抄了尾巴）
+    expect(evidence.digest).not.toContain('TAIL-END-MARKER');
+    // 既有硬约束不破：≤300 字
+    expect(evidence.digest.length).toBeLessThanOrEqual(300);
+  });
+
+  it('首行是长噪声时，**先给信号行留预算**再截首行（否则信号行会被截掉）', () => {
+    const longFirst = {
+      id: 'C1',
+      desc: '首行 400 字噪声 + 第 3 行是失败信号',
+      check:
+        "node -e \"console.log('N'.repeat(400));console.error('AssertionError: expected 1 to be 2');process.exit(1)\"",
+      expectContains: [],
+      covers: [],
+    };
+    expect(writeBase({ doneCriteria: [longFirst] }).code).toBe(0);
+    expect(runCli(['check']).code).toBe(20);
+    const evidence = readState().evidence.at(-1);
+    expect(evidence.digest).toContain('AssertionError: expected 1 to be 2');
+    expect(evidence.digest.length).toBeLessThanOrEqual(300);
+  });
+
+  it('通过 ⇒ 摘要**不含**信号行（诊断只加在失败上，绿路径不加负担）', () => {
+    const passing = {
+      id: 'C1',
+      desc: '输出里有一行像错误、但其实 exit 0',
+      /**
+       * 信号行**不能放在首行**：`digestOf` 会把「已在首行里」的信号去重掉，
+       * 于是「通过时也补信号行」这个废实现照样绿 ⇒ 用例没牙（本轮 M6b 实测）。
+       * 首行是 `OK-FIRST`、第二行才是 `Error: …`，两者都能被看见。
+       */
+      check:
+        'node -e "console.log(\'OK-FIRST\');console.log(\'Error: 这只是普通日志，我 exit 0\');process.exit(0)"',
+      expectContains: [],
+      covers: [],
+    };
+    expect(writeBase({ doneCriteria: [passing] }).code).toBe(0);
+    expect(runCli(['check']).code).toBe(0);
+    const evidence = readState().evidence.at(-1);
+    expect(evidence.digest).not.toContain('信号行');
+  });
+
+  it('失败时屏上给出「证据全文：<路径>」，且该文件真的存在（否则等于把线索指到空处）', () => {
+    expect(writeBase({ doneCriteria: [noisyFailure()] }).code).toBe(0);
+    const r = runCli(['check']);
+    expect(r.code).toBe(20);
+    expect(r.out).toContain('证据全文：');
+    const evidence = readState().evidence.at(-1);
+    const logAbs = path.isAbsolute(evidence.logPath)
+      ? evidence.logPath
+      : path.join(REPO_ROOT, evidence.logPath);
+    expect(fs.existsSync(logAbs)).toBe(true);
+    expect(r.out).toContain(evidence.logPath);
+  });
+
+  it('通过时**不打**证据全文（否则每次全绿都多一行噪音，人就会开始忽略它）', () => {
+    expect(writeBase().code).toBe(0); // countingCriterion：exit 0
+    const r = runCli(['check']);
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain('证据全文：');
+  });
+
+  it('步进 done 的失败路径与终态 done 的失败路径也给出证据全文（两处不能漏）', () => {
+    // 步进：--step 1 --status done，判据必红
+    expect(writeBase({ doneCriteria: [noisyFailure()] }).code).toBe(0);
+    const stepRun = runCli(['update', '--step', '1', '--status', 'done']);
+    expect(stepRun.code).toBe(21);
+    expect(stepRun.out).toContain('证据全文：');
+
+    // 终态：--set-status done，同样必红（重跑全部有效判据）
+    const statusRun = runCli(['update', '--set-status', 'done']);
+    expect(statusRun.code).toBe(21);
+    expect(statusRun.out).toContain('证据全文：');
+  });
+
+  it('信号行带 ANSI 颜色码 ⇒ 进摘要前必须剥掉（既有 300 字 + 剥色两条断言在新路径上仍成立）', () => {
+    const colored = {
+      id: 'C1',
+      desc: '带色的失败信号',
+      check: 'node -e "console.error(\'\\u001b[31mError: boom\\u001b[39m\');process.exit(1)"',
+      expectContains: [],
+      covers: [],
+    };
+    expect(writeBase({ doneCriteria: [colored] }).code).toBe(0);
+    expect(runCli(['check']).code).toBe(20);
+    const evidence = readState().evidence.at(-1);
+    expect(evidence.digest).toContain('Error: boom');
+    expect(evidence.digest).not.toContain('\u001b[');
+    expect(evidence.digest.length).toBeLessThanOrEqual(300);
+  });
+});

@@ -53,6 +53,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+// 信号行的口径与 A 层 `scripts/verify-guard.mjs` **同一套实现**（v5.6 候选 7）：
+// 两处各写一份「什么算失败信号」，迟早会出现「guard 说有、摘要说没有」的分裂。
+import { collectSignalLines, stripAnsi } from './lib/signal-lines.mjs';
+
 // ── 常量 ──────────────────────────────────────────────────────
 
 const EXIT = Object.freeze({
@@ -74,6 +78,13 @@ const SCHEMA_VERSION = 1;
 const REUSE_TTL_MS = 10 * 60 * 1000; // docs/12 §4.5：单步复用的 TTL
 const DEDUP_TTL_MS = 10 * 60 * 1000; // docs/12 §5.2：轻量查重的「多久必须重查」阈值（裁决 5）
 const DIGEST_MAX = 300; // 落 JSON 的摘要上限，全文进 evidence/*.log
+/**
+ * 失败摘要里最多带几条信号行（v5.6 候选 7 B 层）。
+ *
+ * 为什么是 2 而不是 8：这是**塞进 300 字摘要**的量，不是打印的量（A 层 guard 有自己的
+ * 8 条窗口）。一条 vitest 失败行常 60–120 字，2 条正好够说「哪条用例 + 什么错」。
+ */
+const DIGEST_SIGNALS = 2;
 const DEFAULT_TIMEOUT_MS = 300_000;
 const TIMEOUT_EXIT_CODE = 124; // 与 coreutils timeout 同口径：超时不是 0，也不是「没跑」
 const MAX_BUFFER = 10 * 1024 * 1024;
@@ -301,15 +312,37 @@ function runCriterion(criterion, opts = {}) {
   return { checkId: criterion.id, cmd: criterion.check, exitCode, pass, missing, untracked, timedOut, output };
 }
 
-/** 去掉 ANSI 颜色转义：摘要给人读，`\u001b[36m` 这类字节只会让日志变成乱码。 */
-const stripAnsi = (s) => s.replace(/\u001b\[[0-9;]*m/g, '');
-
-function digestOf(run) {
-  const firstLine = stripAnsi(run.output)
+/**
+ * 摘要的第一行来源。
+ *
+ * ⚠️ `stripAnsi` 现在从 `lib/signal-lines.mjs` 导入（与 A 层同一实现）。原来的本地定义
+ * 已删除——留着两份就是给「以后只改一处」埋雷。
+ */
+function firstNonEmptyLine(output) {
+  return stripAnsi(output)
     .split(/\r?\n/)
     .map((l) => l.trim())
     .find((l) => l.length > 0);
-  let digest = firstLine ?? '(无输出)';
+}
+
+/**
+ * 落 JSON 的一行摘要。**失败时把「失败信号行」也带进来**（v5.6 候选 7 B 层）。
+ *
+ * ## 为什么首行不够
+ *
+ * 原来的实现只取「第一个非空行」。真机上 verify 的第一个非空行常是
+ * `> @concertoai/cli@5.4.0 verify` 这种**与失败无关**的噪声，或者（更糟）判据自己打的
+ * 那一句「退出码=1」——于是摘要里没有任何「哪条用例红了」的信息，只能去翻 3000 行日志。
+ *
+ * ## 三条不能破的既有约束（都有用例钉着）
+ *
+ * 1. ≤ `DIGEST_MAX`（300）字——**先给信号行留预算，再截首行**，反过来会把最有价值的
+ *    那段截掉，得到一条「格式正确但没用」的摘要；
+ * 2. 剥 ANSI（`\u001b[36m` 存进 JSON 只会让人读不了）；
+ * 3. 三个既有前缀 `未入库` / `expectContains 缺` / `超时/被杀` 一字不动（用例与看板都引它们）。
+ */
+function digestOf(run) {
+  let digest = firstNonEmptyLine(run.output) ?? '(无输出)';
   if (run.untracked.length > 0) {
     digest = `未入库：${run.untracked.join(', ')}（工作区有，但 git 里没有 ⇒ 换台机器就没了） ｜ ${digest}`;
   }
@@ -317,6 +350,27 @@ function digestOf(run) {
     digest = `expectContains 缺 ${run.missing.map((s) => JSON.stringify(s)).join(', ')} ｜ ${digest}`;
   }
   if (run.timedOut) digest = `超时/被杀 ｜ ${digest}`;
+
+  if (!run.pass) {
+    // 去重 + 去掉已经出现在首行里的那条（否则摘要变成同一句说两遍）
+    const signals = collectSignalLines(run.output, DIGEST_SIGNALS)
+      .filter((line) => !digest.includes(line))
+      .map((line) => (line.length > 120 ? `${line.slice(0, 120)}…` : line));
+    if (signals.length > 0) {
+      const SEP = ' ｜ ';
+      const ELLIPSIS = '…';
+      const suffix = `信号行：${signals.join(' / ')}`.slice(0, DIGEST_MAX);
+      // 预算必须把**分隔符与省略号本身**算进去：本轮实测漏算 1 个字（`…`），
+      // 结果末尾的 `信号行：` 被最后那句 `slice(0, DIGEST_MAX)` 切掉半句
+      // ——摘要里出现 `信号行：AssertionError: expected 1 to be` 这种断头话。
+      const room = DIGEST_MAX - SEP.length - suffix.length - ELLIPSIS.length;
+      // 首行留 20 字以上才有「谁在说话」的价值；连这都放不下就只留信号行
+      // （信号行比噪声首行值钱 —— 这条取舍写在这里，不留给读的人猜）。
+      // 省略号只在**真截断时**才加，否则摘要会谎称「后面还有」。
+      const head = room < 20 ? '' : digest.length > room ? `${digest.slice(0, room)}${ELLIPSIS}` : digest;
+      digest = head === '' ? suffix : `${head}${SEP}${suffix}`;
+    }
+  }
   return digest.slice(0, DIGEST_MAX);
 }
 
@@ -344,6 +398,31 @@ function writeEvidenceLog(run, stepId) {
   const root = repoRoot();
   const rel = path.relative(root, file);
   return rel && !rel.startsWith('..') ? rel.split(path.sep).join('/') : file;
+}
+
+/**
+ * 落盘证据，并把路径**挂在 run 上**（v5.6 候选 7 B 层）。
+ *
+ * 为什么挂在 run 上：四处失败打印（`check` / `dedup` / 步进 done / 终态 done）手里
+ * 只有 `run`，没有 entry。要么四处各写一遍「按 checkId 去 data.evidence 里倒查」，
+ * 要么在这里一次性挂上——后者只有一处真相。
+ */
+function recordEvidence(run, stepId, extra = {}) {
+  const entry = evidenceEntry(run, stepId, extra);
+  run.logPath = entry.logPath;
+  return entry;
+}
+
+/**
+ * 失败时屏上多打一行「证据全文在哪」。
+ *
+ * 摘要被 300 字上限卡着，真正的原因（栈、上下文）常在日志更下面；只给摘要不给路径，
+ * 读的人得自己去 `.git/concertoai-instruction-evidence/` 里翻文件名猜时间戳。
+ */
+function printEvidenceHint(run, log = console.log) {
+  if (run.pass) return;
+  const where = run.logPath ?? '(证据日志写盘失败，只有摘要)';
+  log(`  证据全文：${where}`);
 }
 
 function evidenceEntry(run, stepId, extra = {}) {
@@ -684,11 +763,12 @@ function cmdCheck(opts) {
 
   const runs = targets.map((c) => runCriterion(c));
   data.evidence = data.evidence ?? [];
-  for (const run of runs) data.evidence.push(evidenceEntry(run, stepId));
+  for (const run of runs) data.evidence.push(recordEvidence(run, stepId));
   writeState(data, loaded);
 
   for (const run of runs) {
     console.log(`${run.pass ? 'PASS' : 'FAIL'} ${run.checkId} ｜ exit=${run.exitCode} ｜ ${digestOf(run)}`);
+    printEvidenceHint(run);
   }
   // 跳过的必须**写在脸上**：否则「12 条判据全 PASS」这个读数会被读成「契约里每一条都过了」
   for (const c of skipped) {
@@ -999,13 +1079,17 @@ function cmdDedup(opts) {
     const allPass = runs.every((r) => r.pass);
     // 四格矩阵：diff 空 + 有红 = 记录与实际不符；diff 非空 + 有红 = 部分完成
     verdict = allPass ? 'done' : changedFiles.length > 0 ? 'not-done' : 'mismatch';
-    criteriaRecord = runs.map((r) => ({
-      id: r.checkId,
-      exitCode: r.exitCode,
-      pass: r.pass,
-      digest: digestOf(r),
-      logPath: writeEvidenceLog(r, step ? step.id : null),
-    }));
+    criteriaRecord = runs.map((r) => {
+      const logPath = writeEvidenceLog(r, step ? step.id : null);
+      r.logPath = logPath; // 供下面的失败打印给出「全文在哪」
+      return {
+        id: r.checkId,
+        exitCode: r.exitCode,
+        pass: r.pass,
+        digest: digestOf(r),
+        logPath,
+      };
+    });
   }
 
   const record = {
@@ -1050,6 +1134,7 @@ function cmdDedup(opts) {
   } else {
     for (const r of runs) {
       console.log(`  ${r.pass ? 'PASS' : 'FAIL'} ${r.checkId} ｜ exit=${r.exitCode} ｜ ${digestOf(r)}`);
+      printEvidenceHint(r);
     }
     if (spec.length === 0) console.log('  判据：无可执行判据（本次只报变更）');
   }
@@ -1145,14 +1230,17 @@ function cmdUpdateStep(opts) {
   for (const criterion of rerun) {
     const run = runCriterion(criterion);
     rerunResults.push(run);
-    newEntries.push(evidenceEntry(run, step.id, { reused: false }));
+    newEntries.push(recordEvidence(run, step.id, { reused: false }));
   }
 
   const failed = rerunResults.filter((r) => !r.pass);
   step.evidence = [...(step.evidence ?? []), ...newEntries];
   if (failed.length > 0) {
     writeState(data, loaded);
-    for (const run of failed) console.error(`instruction-state: FAIL ${run.checkId} ｜ exit=${run.exitCode} ｜ ${digestOf(run)}`);
+    for (const run of failed) {
+      console.error(`instruction-state: FAIL ${run.checkId} ｜ exit=${run.exitCode} ｜ ${digestOf(run)}`);
+      printEvidenceHint(run, console.error);
+    }
     fail(`步骤 ${step.id} 的判据未通过，未标记 done（证据已落盘，供你查看）`, EXIT.THRESHOLD);
   }
 
@@ -1405,11 +1493,14 @@ function cmdUpdateSetStatus(opts) {
   if (criteria.length === 0) fail('没有 doneCriteria，不能标记 done（恒绿防护）', EXIT.THRESHOLD);
   const runs = criteria.map((c) => runCriterion(c));
   data.evidence = data.evidence ?? [];
-  for (const run of runs) data.evidence.push(evidenceEntry(run, null));
+  for (const run of runs) data.evidence.push(recordEvidence(run, null));
   const failed = runs.filter((r) => !r.pass);
   if (failed.length > 0) {
     writeState(data, loaded);
-    for (const run of failed) console.error(`instruction-state: FAIL ${run.checkId} ｜ exit=${run.exitCode} ｜ ${digestOf(run)}`);
+    for (const run of failed) {
+      console.error(`instruction-state: FAIL ${run.checkId} ｜ exit=${run.exitCode} ｜ ${digestOf(run)}`);
+      printEvidenceHint(run, console.error);
+    }
     fail(`有 ${failed.length} 条判据未通过，拒绝标记 done（证据已落盘）`, EXIT.THRESHOLD);
   }
   data.status = 'done';
