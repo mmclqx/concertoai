@@ -121,8 +121,26 @@ update --supersede-criterion C4a --by C4a-g1 --reason "…" --approved-by user
    被去重掉 ⇒ 无论补不补摘要都不含「信号行」。改成「首行 `OK-FIRST`、第二行才是
    `Error: …`」后 M6b 才红。**负例的输入必须让废实现真的走岔路**。
 
-另附：`--testNamePattern` 是正则，用例标题里的 `**` 会让它 Startup Error ⇒
-两个探针一度报「0 用例跑起来」，脚本已加转义。
+5. **`--testNamePattern` 是正则**：用例标题里的 `**` 会让它 Startup Error ⇒
+   两个探针一度报「0 用例跑起来」，脚本已加转义。
+
+### 6.1 附带的正面读数：进程被 Ctrl+C 杀掉，现在也看得出来了
+
+终态 `--set-status done` 第一次跑时，我自己后台起进程的方式不对，C4b-g1 / C4c-g1
+收到 `^C`。证据日志（232 字节）现在是：
+
+```
+# checkId: C4b-g1
+# cmd: node scripts/verify-guard.mjs --id C4b --env CONCERTOAI_AGENT=concertoai-loop
+# exitCode: 3221225786          ← 0xC000013A = STATUS_CONTROL_C_EXIT
+# pass: false
+# --- 以下为 stdout+stderr 全文 ---
+^C
+```
+
+**改前这一格只会写「退出码=1」**，读的人分不清「用例红了 / 依赖没装 / 我自己把它杀了」。
+现在 `exitCode=3221225786` + 全文 `^C` 一眼可判 —— 这是候选 7 想要的第三种可归因。
+换到新控制台（`start /min cmd /c`）重跑后：`整条指令 → done（7 条判据全部 exit 0，head=e75d583）`。
 
 ---
 

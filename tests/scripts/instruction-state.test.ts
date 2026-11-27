@@ -1941,7 +1941,7 @@ describe('候选 7 B 层：失败摘要可归因', () => {
        * 首行是 `OK-FIRST`、第二行才是 `Error: …`，两者都能被看见。
        */
       check:
-        'node -e "console.log(\'OK-FIRST\');console.log(\'Error: 这只是普通日志，我 exit 0\');process.exit(0)"',
+        "node -e \"console.log('OK-FIRST');console.log('Error: 这只是普通日志，我 exit 0');process.exit(0)\"",
       expectContains: [],
       covers: [],
     };
