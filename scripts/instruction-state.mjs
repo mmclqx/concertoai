@@ -532,6 +532,20 @@ function readJsonFile(file, what) {
 
 // ── 校验 ──────────────────────────────────────────────────────
 
+/**
+ * `mustBeTracked` 的**唯一**类型口径（载荷 `write` 与命令行 `update --followup` 共用）。
+ *
+ * 【为什么必须抽出来，而不是各写一遍】
+ *   同一件事有两个入口就有两种写法，也就有两种悄悄不一致的机会——`--followup --kind criteria`
+ *   当初漏掉 `mustBeTracked` 正是这个形状的后果（构造判据的那一行手抄了四个键）。抽成一个函数后，
+ *   新增入口**无法**写第二套口径，错误文案也只有一份（既有用例钉着它）。
+ */
+function assertMustBeTracked(cid, value) {
+  if (!Array.isArray(value) || value.some((p) => typeof p !== 'string' || !p.trim())) {
+    fail(`判据 ${cid} 的 mustBeTracked 必须是非空字符串数组（仓库相对路径）`);
+  }
+}
+
 function validateCriteria(criteria) {
   if (!Array.isArray(criteria) || criteria.length === 0) {
     fail('doneCriteria 必须是非空数组（没有判据就无法机械判定 done —— 拒绝恒绿空转）');
@@ -546,11 +560,7 @@ function validateCriteria(criteria) {
       fail(`判据 ${c.id} 的 expectContains 必须是字符串数组（desc 里的自然语言不算判据）`);
     }
     if (c.desc !== undefined && typeof c.desc !== 'string') fail(`判据 ${c.id} 的 desc 必须是字符串`);
-    if (c.mustBeTracked !== undefined) {
-      if (!Array.isArray(c.mustBeTracked) || c.mustBeTracked.some((p) => typeof p !== 'string' || !p.trim())) {
-        fail(`判据 ${c.id} 的 mustBeTracked 必须是非空字符串数组（仓库相对路径）`);
-      }
-    }
+    if (c.mustBeTracked !== undefined) assertMustBeTracked(c.id, c.mustBeTracked);
   }
   return criteria;
 }
@@ -1262,6 +1272,44 @@ function cmdUpdateStep(opts) {
 
 // ── update：形态 2（followUp 当场转化） ──────────────────────
 
+/**
+ * 解析 `--must-be-tracked a,b`（v5.6 候选 8）。
+ *
+ * 【这条标志补的是什么缺口】
+ *   `--followup --kind criteria` 构造判据时手抄了四个键（`id` / `desc` / `check` / `expectContains`
+ *   / `covers`），于是「这条判据的产物必须在版本库里」这一层**表达不出来**——判据能判「脚本跑绿了」，
+ *   判不了「脚本还在 git 里」。这正是 2026-11-08 那次事故的形状：工作区绿、`status=done`，
+ *   而 `scripts/` 一直是 `??`，换台机器 clone 下来「完成」就蒸发了。
+ *
+ * 【判定逻辑一行没加】
+ *   `runCriterion` 早就会按 `mustBeTracked` 逐条跑 `git ls-files --error-unmatch`，
+ *   `digestOf` 早就会打 `未入库：<paths>`，`doneProof.tiers` 早就会据此判 committed 档。
+ *   这里只补**写入口**，口径与载荷 `write` 共用 `assertMustBeTracked`。
+ *
+ * 【三处不许静默】
+ *   ① 无值（`--must-be-tracked` 后面直接是 `--kind`）⇒ exit 2：给不出路径就等于没声明；
+ *   ② 空项（`a,,b` / `""`）⇒ exit 2：丢掉的那一项正是「悄悄少声明一条」；
+ *   ③ `--kind step|note` 同给 ⇒ exit 2：静默忽略会让作者以为已经覆盖了入库这一层。
+ *
+ * 返回 `null` 表示**没传**（不写这个键，状态文件字节与今天一致）；否则返回去空白后的路径数组。
+ */
+function parseMustBeTrackedFlag(raw, kind) {
+  if (raw === undefined) return null;
+  if (kind !== 'criteria') {
+    fail(`--must-be-tracked 只对 --kind criteria 有意义（收到 --kind ${kind}）——静默忽略等于假的「已覆盖」`);
+  }
+  if (raw === true || typeof raw !== 'string') {
+    fail(
+      '--must-be-tracked 需要一个逗号分隔的仓库相对路径列表（如 --must-be-tracked scripts/x.mjs）；只写标志不给值等于没声明',
+    );
+  }
+  const parts = raw.split(',').map((p) => p.trim());
+  if (parts.some((p) => !p)) {
+    fail(`--must-be-tracked 里有空项（"${raw}"）：空项不声明任何东西，等于悄悄少声明一条`);
+  }
+  return parts;
+}
+
 function cmdUpdateFollowup(opts) {
   const loaded = requireRecord();
   const data = loaded.data;
@@ -1271,6 +1319,8 @@ function cmdUpdateFollowup(opts) {
   if (!['criteria', 'step', 'note'].includes(kind)) {
     fail('--kind 必须是 criteria / step / note（docs/12 §3.2：记录不是目的，当场转化才是）');
   }
+  // 先解析再动 data：格式错的标志必须在**任何写盘之前**把这次调用整条拒掉
+  const mustBeTracked = parseMustBeTrackedFlag(opts['must-be-tracked'], kind);
 
   data.followUps = data.followUps ?? [];
   const id = `F${data.followUps.length + 1}`;
@@ -1281,7 +1331,14 @@ function cmdUpdateFollowup(opts) {
     if (!check) fail('--kind criteria 必须给 --check "<可执行判据命令>"（否则只是一句备注，不是判据）');
     const cid = typeof opts.id === 'string' ? opts.id : `C${(data.doneCriteria ?? []).length + 1}`;
     if (criteriaById(data).has(cid)) fail(`判据 id 已存在：${cid}`);
-    data.doneCriteria.push({ id: cid, desc: text, check, expectContains: [], covers: [] });
+    // 只在传了的时候写这个键：不传 ⇒ 状态文件里**没有** mustBeTracked，与今天字节一致
+    // （写 `mustBeTracked: []` 会让 `doneProof.tiers` 的 committed 判定与既有形状断言一起变味）
+    const criterion = { id: cid, desc: text, check, expectContains: [], covers: [] };
+    if (mustBeTracked) {
+      assertMustBeTracked(cid, mustBeTracked); // 与载荷 write 同一口径、同一句报错
+      criterion.mustBeTracked = mustBeTracked;
+    }
+    data.doneCriteria.push(criterion);
     const stepTarget =
       opts.step !== undefined
         ? (data.steps ?? []).find((s) => String(s.id) === String(opts.step))
@@ -1603,7 +1660,7 @@ function main() {
         '  dedup  [--step <id>] [--targets a,b] [--baseline <ref>] [--force] [--ttl <分钟>] [--no-save]   （exit 10=已完成 / 11=记录与实际不符）',
         '  show   [--json] [--full]   （只读摘要，不跑判据；--json 给机器读）',
         '  update --step <id> --status <status> [--reuse-evidence]',
-        '  update --followup "<原话>" --kind criteria --check "<命令>" [--id C9] [--step <id>]',
+        '  update --followup "<原话>" --kind criteria --check "<命令>" [--id C9] [--step <id>] [--must-be-tracked a,b]',
         '  update --followup "<原话>" --kind step [--targets a,b] [--goal "<目标>"]',
         '  update --followup "<原话>" --kind note --why "<为何无需验证>"',
         '  update --adjust-steps <steps.json> --approved-by user',

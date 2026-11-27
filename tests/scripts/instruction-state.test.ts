@@ -831,6 +831,109 @@ describe('update --followup：记录不是目的，当场转化才是（docs/12 
     expect(steps[2].targets).toEqual(['src/a.ts', 'src/b.ts']);
   });
 
+  // ── 候选 8：`--followup --kind criteria` 现在能声明「产物必须已入库」 ──
+  //
+  // 这组用例守的是「写入口」而不是判定逻辑：`runCriterion` / `digestOf` / `doneProof` 早就会按
+  // `mustBeTracked` 判「已入库」，缺的只是命令行表达不出来。所以断言必须证明
+  // **声明流到了执行器**（G2/G3 成对：同一条 check 命令，只差路径入没入库），
+  // 而不是只证明「JSON 里多了一个键」——后者在「只写不读」的实现下照样绿。
+  describe('候选 8：--must-be-tracked（新判据的「已入库」这一层要能声明）', () => {
+    /** 仓库里确实不存在、也不会被误提交的探针路径（既有用例同款）。 */
+    const UNTRACKED = 'scripts/.never-committed-probe.mjs';
+    const OK_CHECK = `node -e "process.exit(0)"`;
+
+    const addCriterion = (extra: string[]) =>
+      runCli([
+        'update',
+        '--followup',
+        '这条判据的产物必须进版本库',
+        '--kind',
+        'criteria',
+        '--check',
+        OK_CHECK,
+        '--id',
+        'C2',
+        ...extra,
+      ]);
+
+    it('G1 传了 ⇒ 路径逐项落进 doneCriteria（挂到 currentStep 上）', () => {
+      expect(writeBase().code).toBe(0);
+      expect(addCriterion(['--must-be-tracked', UNTRACKED]).code).toBe(0);
+      const state = readState();
+      const c2 = state.doneCriteria.find((c: { id: string }) => c.id === 'C2');
+      expect(c2.mustBeTracked).toEqual([UNTRACKED]);
+      expect(state.steps[0].criteria).toContain('C2');
+    });
+
+    it('G2 声明了**未入库**路径 ⇒ check 判 FAIL（exit 20），digest 的路径就是那条完整相对路径', () => {
+      expect(writeBase().code).toBe(0);
+      expect(addCriterion(['--must-be-tracked', UNTRACKED]).code).toBe(0);
+      const r = runCli(['check', '--step', '1']);
+      expect(r.code).toBe(20);
+      expect(r.out).toContain('FAIL C2');
+      const ev = readState()
+        .evidence.filter((e: { checkId: string }) => e.checkId === 'C2')
+        .at(-1);
+      expect(ev.exitCode).toBe(0); // 命令本身 0 —— 失败只能来自入库断言
+      /**
+       * 断言的是**完整相对路径**，不是「含『未入库』三个字」。
+       * 后者在「路径被截断 / 归一化错了 / 报了一条别的未跟踪文件」三种实现下照样绿，
+       * 而那三种实现给出的提示会把人指向错的文件。故用锚定正则钉住「未入库：<路径>（」整段。
+       */
+      expect(ev.digest).toMatch(/^未入库：scripts\/\.never-committed-probe\.mjs（/);
+    });
+
+    it('G3 声明了**已入库**路径 ⇒ check 通过（否定面：G2 的红只因未入库，不是恒红）', () => {
+      expect(writeBase().code).toBe(0);
+      expect(addCriterion(['--must-be-tracked', 'package.json']).code).toBe(0);
+      expect(runCli(['check', '--step', '1']).code).toBe(0);
+    });
+
+    it('G4 空项（`a,,b`）⇒ exit 2 且状态文件一字未改（不许静默过滤）', () => {
+      expect(writeBase().code).toBe(0);
+      const before = fs.readFileSync(statePath(), 'utf8');
+      const r = addCriterion(['--must-be-tracked', 'package.json,,scripts/x.mjs']);
+      expect(r.code).toBe(2);
+      expect(r.out).toContain('空项');
+      expect(fs.readFileSync(statePath(), 'utf8')).toBe(before);
+    });
+
+    it('G4b 只写标志不给值 ⇒ exit 2（`--must-be-tracked --step 1` 不许被当成「没声明」）', () => {
+      expect(writeBase().code).toBe(0);
+      const r = addCriterion(['--must-be-tracked', '--step', '1']);
+      expect(r.code).toBe(2);
+      expect(r.out).toContain('需要一个逗号分隔');
+      expect(readState().doneCriteria.map((c: { id: string }) => c.id)).toEqual(['C1']);
+    });
+
+    it('G5 --kind note / --kind step 同给 ⇒ exit 2（静默忽略 = 假的「已覆盖」）', () => {
+      expect(writeBase().code).toBe(0);
+      const before = fs.readFileSync(statePath(), 'utf8');
+      for (const kind of ['note', 'step']) {
+        const r = runCli([
+          'update',
+          '--followup',
+          '顺便记一下',
+          '--kind',
+          kind,
+          ...(kind === 'note' ? ['--why', '纯说明'] : []),
+          '--must-be-tracked',
+          UNTRACKED,
+        ]);
+        expect(r.code, `--kind ${kind} 必须被拒`).toBe(2);
+        expect(r.out).toContain('只对 --kind criteria 有意义');
+      }
+      expect(fs.readFileSync(statePath(), 'utf8')).toBe(before);
+    });
+
+    it('G6 **不传** ⇒ 新判据里没有这个键（「不传保持今天行为」是字节事实，不是阅读结论）', () => {
+      expect(writeBase().code).toBe(0);
+      expect(addCriterion([]).code).toBe(0);
+      const c2 = readState().doneCriteria.find((c: { id: string }) => c.id === 'C2');
+      expect('mustBeTracked' in c2).toBe(false); // 不是 `=== undefined`：键存在但为空也要抓
+    });
+  });
+
   it('--kind note 缺 --why ⇒ exit 2；给了 why ⇒ 只记录不改造判据，且 instruction 一字未改', () => {
     expect(writeBase().code).toBe(0);
     const before = readState().instruction;
