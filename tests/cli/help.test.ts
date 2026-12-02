@@ -30,6 +30,27 @@ import { parseWorkflowCommand } from '../../src/cli/slash/workflow';
 import { en } from '../../src/i18n/en';
 import { zh } from '../../src/i18n/zh';
 
+/**
+ * 慢用例的显式超时（**2026-11-27 满载实测咬到**，候选 6 的收尾批次）。
+ *
+ * 本文件有两类慢用例，**只有一类带逐条超时**：
+ * - 起真 CLI 拿 `--help` 全文的那 8 条，作者早已写了 `}, 200_000)` / `300_000)`；
+ * - `maybePrintWelcome` 那两条**没有**，而它 `await import('../../src/cli/chat')`——
+ *   首次加载 `chat` 会连带拉起 Ink/React 一整棵依赖，本身就是秒级动作。
+ *
+ * 实测读数（2026-11-27，**两个全量并排跑** × 2 轮，4 次读数取最大）：
+ *   `首次（无标记文件）→ 打印欢迎 + 创建标记文件` **2272ms（默认阈值的 45%）**；
+ *   对照：同文件里那 8 条已带逐条超时的用例最慢 2902ms，但它们占 300_000 的 1%（安全）。
+ *   45% 意味着余量只剩 2.2 倍——满载再重一点就会红成 `Error: Test timed out in 5000ms`，
+ *   而**产品一行代码都没错**（「红灯不可信」）。
+ *
+ * ⚠️ 抬高阈值**不改判据**：断言仍是「屏上出现欢迎语 + 标记文件被创建 / 第二次不再打印」，
+ * 超时与它们无关；放宽的只是「机器忙时别把等待读成功能坏了」。
+ */
+const SPAWN_TIMEOUT_MS = 30_000;
+
+vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS });
+
 const originalHomedir = os.homedir;
 let tmp: string;
 

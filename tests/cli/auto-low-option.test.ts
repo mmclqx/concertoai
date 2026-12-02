@@ -20,9 +20,32 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { resolveAutoLowFlag } from '../../src/cli/auto-low-flag';
+
+/**
+ * spawn 类用例的显式超时（**2026-11-27 满载实测咬到**，候选 6 的收尾批次）。
+ *
+ * 本文件几乎每条用例都要起真 CLI 进程（`spawnSync(process.execPath, [TSX, CLI, …])`，
+ * 单跑 0.4–1.1s；帮助类用例每条都要再起一次拿 `--help` 全文）。vitest 默认
+ * `testTimeout` 是 **5000ms**，在 `npm run verify` 的 201 文件并发满载下会逼近它。
+ *
+ * 实测读数（2026-11-27，**两个全量并排跑** × 2 轮，同一份代码 4 次读数取最大）：
+ *   `**无子命令入口**：--auto-low 不被当成 unknown option` **3423ms（68%）**；
+ *   `chat 子命令：--auto-low 不被当成 unknown option` **3053ms（61%）**；
+ *   `★ N4：帮助里给出 config.allowlist 指引` **2942ms（59%）**；
+ *   `★ N3：帮助里不再出现维护者术语` **2731ms（55%）**。
+ * 四条都在默认阈值的 55% 以上——本机余量只剩 1.5 倍，换台更慢的机器就会红成
+ * `Error: Test timed out in 5000ms`，而**产品一行代码都没错**（「红灯不可信」）。
+ *
+ * ⚠️ 抬高阈值**不改判据**：本文件的断言全是「退出码 / stderr 里有没有这句文案 /
+ * `--help` 里查不查得到这个选项」，超时与它们无关；放宽的只是「机器忙时别把等待
+ * 读成功能坏了」。逐条超时（`}, N)`）此前只写在个别用例上，基线由这里统一抬。
+ */
+const SPAWN_TIMEOUT_MS = 30_000;
+
+vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS });
 
 const REPO_ROOT = process.cwd();
 const CLI = path.join(REPO_ROOT, 'src', 'cli', 'index.ts');

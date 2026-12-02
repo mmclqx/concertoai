@@ -15,10 +15,29 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectRegistry } from '../../src/store/projects';
 import { getPlatformAdapter } from '../../src/tools/shell';
+
+/**
+ * spawn 类用例的显式超时（**2026-11-27 满载实测咬到**，候选 6 的收尾批次）。
+ *
+ * E2E-A 要真的 spawn 一个 `npx`（Windows 下经兼容层映射成 `npx.cmd` + `shell: true`），
+ * 而 Windows 上 `shell: true` 起进程本身就要几百毫秒、`npx` 还要解析一次。vitest 默认
+ * `testTimeout` 是 **5000ms**，在 `npm run verify` 的 201 文件并发满载下会逼近它。
+ *
+ * 实测读数（2026-11-27，**两个全量并排跑** × 2 轮，4 次读数取最大）：
+ *   `npx → npx.cmd（win32）/ npx（其他）映射后真实 spawn 成功` **2407ms（48%）**；
+ *   同一台机器上 4 次读数在 1414–2407ms 之间漂（-41%），余量只剩 2 倍——换台更慢的
+ *   Windows 机器就会红成 `Error: Test timed out in 5000ms`，而**产品一行代码都没错**。
+ *
+ * ⚠️ 抬高阈值**不改判据**：本文件的断言是「spawn 出来的 stdout 内容 / 注册表匹配结果」，
+ * 超时与它们无关；放宽的只是「机器忙时别把等待读成功能坏了」。
+ */
+const SPAWN_TIMEOUT_MS = 30_000;
+
+vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS });
 
 let tmp: string;
 

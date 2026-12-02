@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   applyAutoInitWrites,
@@ -22,6 +22,27 @@ import {
   summarizeAutoInit,
 } from '../../src/workflow/preflight';
 import type { Workflow } from '../../src/workflow/types';
+
+/**
+ * 慢用例的显式超时（**2026-11-27 满载实测咬到**，候选 6 的收尾批次）。
+ *
+ * 本文件绝大多数用例是纯函数（毫秒级），**只有一条**是重的：
+ * `autoInitForScript 自动生成文件组合通过真实 biome check + tsc --noEmit` ——
+ * 它要真的跑一次 `biome check` **和**一次 `tsc --noEmit`（`execFileSync`），
+ * 两个都是「起进程 + 把整个项目读一遍」的活。
+ *
+ * 实测读数（2026-11-27，**3 个全量并排跑**，7 次读数取最大）：
+ *   该条 **2659ms（默认阈值 5000 的 53%）**；2 个全量同跑时是 1499ms（30%）。
+ *   也就是说「机器越忙它越慢」的斜率很陡——3 路并发下已用掉一半预算，
+ *   CI 上（通常比本机慢）就会红成 `Error: Test timed out in 5000ms`，而
+ *   **产品一行代码都没错**（「红灯不可信」）。
+ *
+ * ⚠️ 抬高阈值**不改判据**：断言是「生成的两个文件组合真的能被 biome/tsc 接受」，
+ * 也就是**真跑一遍工具**——超时只会让它在忙时假红，放宽的只是等待时间。
+ */
+const SPAWN_TIMEOUT_MS = 30_000;
+
+vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS });
 
 let tmp: string;
 
