@@ -11,7 +11,7 @@
 > 自 5.4.0（2026-11-16）以来：**没有新增用户可见功能**，全部是「把已经说出去的话说准确」的修复
 > （i18n 残渣 / 崩溃 / 单位与括号重复）+ 开发侧判定工具与测试稳定性的整备。
 > 三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` / `LUMEN_LOCALE=en`）
-> **202 文件 / 2931 用例**同数全绿。
+> **202 文件 / 2931 用例**同数全绿（**2026-12-06 三跑实测**，不是引用旧读数）。
 
 ### Fixed
 
@@ -61,12 +61,17 @@
     （`runCriterion` / `digestOf` / `doneProof` 早就会按它判「脚本已入库」）；不传则状态文件字节与引入前一致。
 
 - **测试稳定性：spawn 真实进程的用例在满载下会随机「超时」红，产品一行代码都没错**（`c020a11` / `362fc83` /
-  `3be4309` / `150bbe2` / `6189ccd`）：全仓 19 个 spawn / spawnSync / execFileSync 类测试文件**逐个核对**后，
-  **10 个抬 `testTimeout`、9 个不加**——「见到 spawn 就加」是明确禁止的口径（`endpoint-unreachable` 单条跑
-  20794ms 看着最危险，但它本来就带 120s 逐条超时；`suggestion` 唯一的慢用例本就有 `{ timeout: 200_000 }`）。
+  `3be4309` / `150bbe2` / `6189ccd`）：宽口径扫描（`spawn` / `spawnSync` / `execFileSync` / `execSync` / `execFile`）
+  **逐个核对**后决定加不加，**「见到 spawn 就加」是明确禁止的口径**——`endpoint-unreachable` 单条跑 20794ms 看着
+  最危险，但它本来就带 120s 逐条超时；`suggestion` 唯一的慢用例本就有 `{ timeout: 200_000 }`。
   加的那些按满载实测占用率给值（如 `auto-low-option` 最慢 4954ms / 99% ⇒ 30s，`preflight` 2659ms / 53%），
   统一写成 `const SPAWN_TIMEOUT_MS = …; vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS })` + 注释写明读数，
   **不改任何断言强度**；验收用并发探针（2 个 / 3 个全量同跑）而不是「跑一次绿了就算」。
+  - **读数（带日期，别当成常量）**：收尾那轮（2026-12-02，提交 `6189ccd`）盘上是 **19 个** spawn 类测试文件，
+    **10 个抬阈值 / 9 个不加**；**2026-12-06 复核是 20 个 / 11 个加 / 9 个不加**——多出来的那一个是候选 7 当轮
+    新增的 `tests/scripts/verify-guard.test.ts`（它自己 spawn `verify-guard.mjs`，带了 30s）。
+    这一格本来写的是「19 / 10」，是照抄上一轮的读数；**自检脚本一跑就露了**，故按两次读数分别记。
+
 
 - **新增 README 版本一致性机械护栏**（`961a327`）：`README.md` 状态行里的产品版本必须与 `package.json` /
   `src/version.ts` 同源。`npm version` 的钩子（`scripts/sync-version.mjs`）只同步前两处，README 是 Markdown、
