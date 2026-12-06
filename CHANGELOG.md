@@ -8,7 +8,71 @@
 
 ## [Unreleased]
 
-> 暂无未发布变更。
+> 自 5.4.0（2026-11-16）以来：**没有新增用户可见功能**，全部是「把已经说出去的话说准确」的修复
+> （i18n 残渣 / 崩溃 / 单位与括号重复）+ 开发侧判定工具与测试稳定性的整备。
+> 三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` / `LUMEN_LOCALE=en`）
+> **202 文件 / 2931 用例**同数全绿。
+
+### Fixed
+
+- **`concertoai chat --model auto` 不再把整个界面打挂**（`0e770b2` / `fce6217` / `0de1f83` / `716b72a`，2026-11-22）：
+  `auto` 是 DeepSeek 专属预设（固定起始档 flash），而「`auto` → 具体模型 id」的唯一展开点 `resolveModel` 只被
+  `provider-runtime` / `self-heal` / `team` 调用，**chat 启动链路压根没调** ⇒ 一个没展开的 `auto` 被送进计价
+  `priceFor('auto')` 抛错；而抛错的位置是 Ink 组件体（`App.tsx` 里算成本那一行，无 try/catch）⇒ **React render
+  阶段抛错 = 整棵组件树卸载**，屏上只剩 `ERROR` + React 栈、状态条从未出现。
+  - **这个崩溃对退出码是隐形的**：Ink 内部接住并打印，错误没逃出 `render()`，`exitCode` 仍是 **0**。实测读数：
+    改动前真 PTY 探针 `m6b`（回到旧写法）9/9 —— 状态条消失 + 有 `ERROR` + `exitCode=0`。
+  - 修法四层，每层单独一格：**层 1** `auto` 展开上移到 `resolveRuntimeProvider`（唯一解析点，删掉动词入口的
+    重复实现并留墓碑）；**层 2** 高峰切换的决策**之前**就展开（提示文案不再说「保持主模型 auto」）；
+    **②a** 计价侧新增 `AutoNotExpandedError`（`code='AUTO_NOT_EXPANDED'`）——「入口漏调」与「用户写错模型名」
+    责任方相反，**不能共用一句「未知模型」**；**②b** 成本计算包边界：算不出来就在状态条写
+    「成本不可用（模型 {model} 未能计价）」，**不许退回 `¥0.0000`**（`¥0.0000` 看起来正常，但是假话）。
+  - 真 TTY 三层读数：`base` 16/16（`模型: deepseek-v4-flash` + 有金额 + 无 ERROR）/ `m6a` 14/14（两层展开都撤 ⇒
+    界面活着 + 「成本不可用」）/ `m6b` 9/9（再撤 ②b ⇒ 与改前真机同形）。**已证不是本轮引入**：
+    `git worktree add HEAD 961a327` 单独构建 + 同一份 PTY 探针 ⇒ 崩溃点一模一样。
+
+- **`LUMEN_LOCALE=en` 下 `/model` 不再半英半中**（`a449e94` / `81b9375`，2026-11-17）：此前只把档位词
+  （`tierLabel`）迁进了 i18n，**包着它的整条模板仍是硬编码中文**，于是英文用户看到
+  `当前时段：off-peak hours（输入 ¥1/百万…` 这种一行里两种语言的句子。现在 `modelCmd` **28 键 × 双语**、
+  三处入口全部走 `t()` / `fmt()`；读数：en 下逐个入口的 CJK 字符 **359 → 0**，真 TTY **24/24**（en 的四块
+  文案 CJK 全 0，同时 zh 侧全 > 0 —— 否则「空字符串」也满足「无 CJK」）。
+  - 同轮把断言从「抄一份期望文案」改成**与产品同源**（数字写死、单位从模板取），并补 G1–G4b 五条护栏。
+
+- **状态条金额不再重复单位；英文界面不再用全角括号；消息标签跟随语言**（`3ee9125` / `1401a2f` / `5b0a60f`，2026-11-24）：
+  真机 en 屏上读到的是 `Cost: ¥0.0000¥（off-peak hours）`——**一个 `¥` 在模板里、一个在 `status.yuan` 里**
+  （zh=`'元'` ⇒「¥0.0000元」、en=`'¥'` ⇒「¥0.0000¥」），不是渲染重复。
+  - 单位策略取甲方案：`¥` 收进模板 `costValue: '¥{cost}'`，**删掉 `status.yuan` 键**；
+  - 括号形态交给 `status.paren`（zh `（{inner}）` / en ` ({inner})`，英文侧带前置空格），`StatusBar.tsx` 的
+    三处全角括号（真实 / 档位 / 缓存命中）清零，组件代码行一个全角括号不剩；
+  - 消息角色标签进词典：`ui.roleUser` / `roleAssistant` / `roleTool`（en：`You` / `Assistant` / `Tool`），
+    流式消息与兜底分支都改走 `t()`。
+
+### Changed
+
+- **开发侧判定工具（不面向终端用户）**：
+  - `instruction-state` 的判据现在可以标 `superseded`（须 `--approved-by user`），且「哪条判据有效」收敛为
+    **唯一来源**（`bead2fd` / `c674111`）——改前 `check` 会跳过作废判据、`update --step --status done` 却照样执行，
+    于是「写对了却永远推不动」；现在 `check` / `dedup` / 步进三个入口同取一处，全被作废时给 `SKIP` 与 `exit 21`。
+  - 新增 `scripts/verify-guard.mjs`（`a8e1a11`）+ `scripts/lib/signal-lines.mjs`：verify 类判据失败时打
+    「信号行 ≤8 条 + 尾部 40 行 + 总行数」，通过只打一行；`instruction-state` 的证据摘要同步带信号行（仍 ≤300 字、
+    剥 ANSI），屏上给「证据全文：<logPath>」（`a5496cc`）。**新判据上线第一天就抓到真红**：信号行直指
+    `× Formatter would have printed the following content`，而改前这种红只会说「退出码=1」。
+  - `--followup --kind criteria` 可声明 `--must-be-tracked <path[,..]>`（`85288a4`）：**只补写入口，判定侧一行没加**
+    （`runCriterion` / `digestOf` / `doneProof` 早就会按它判「脚本已入库」）；不传则状态文件字节与引入前一致。
+
+- **测试稳定性：spawn 真实进程的用例在满载下会随机「超时」红，产品一行代码都没错**（`c020a11` / `362fc83` /
+  `3be4309` / `150bbe2` / `6189ccd`）：全仓 19 个 spawn / spawnSync / execFileSync 类测试文件**逐个核对**后，
+  **10 个抬 `testTimeout`、9 个不加**——「见到 spawn 就加」是明确禁止的口径（`endpoint-unreachable` 单条跑
+  20794ms 看着最危险，但它本来就带 120s 逐条超时；`suggestion` 唯一的慢用例本就有 `{ timeout: 200_000 }`）。
+  加的那些按满载实测占用率给值（如 `auto-low-option` 最慢 4954ms / 99% ⇒ 30s，`preflight` 2659ms / 53%），
+  统一写成 `const SPAWN_TIMEOUT_MS = …; vi.setConfig({ testTimeout: SPAWN_TIMEOUT_MS })` + 注释写明读数，
+  **不改任何断言强度**；验收用并发探针（2 个 / 3 个全量同跑）而不是「跑一次绿了就算」。
+
+- **新增 README 版本一致性机械护栏**（`961a327`）：`README.md` 状态行里的产品版本必须与 `package.json` /
+  `src/version.ts` 同源。`npm version` 的钩子（`scripts/sync-version.mjs`）只同步前两处，README 是 Markdown、
+  钩子根本不知道它存在——v5.4.0 发版时就漏改过一次，当时唯一的保真机制是「人记得」。护栏刻意**不许**把
+  zod / vitest 的版本号当成产品版本（那几处同时出现在同一行里，是真会误读的形态）。
+
 
 ## [5.4.0] — 2026-11-16
 
