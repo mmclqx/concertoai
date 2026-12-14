@@ -11,7 +11,7 @@
 > 自 5.4.0（2026-11-16）以来：**没有新增用户可见功能**，全部是「把已经说出去的话说准确」的修复
 > （i18n 残渣 / 崩溃 / 单位与括号重复）+ 开发侧判定工具与测试稳定性的整备。
 > 三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` / `LUMEN_LOCALE=en`）
-> **204 文件 / 2957 用例**同数全绿（**2026-12-14 三跑实测**，不是引用旧读数）。
+> **205 文件 / 2964 用例**同数全绿（**2026-12-15 三跑实测**，不是引用旧读数）。
 
 ### Fixed
 
@@ -65,6 +65,19 @@
 ### Changed
 
 - **开发侧判定工具（不面向终端用户）**：
+  - **`instruction-state write` 覆盖旧记录时一律先归档再覆盖（不论 `status`）**（`3ab67e5`，2026-12-15，v5.6 候选 12）：
+    此前 `cmdWrite` 只在旧记录 `status === 'in_progress'` 时才 `appendHistory` ⇒ 覆盖一条 `done`
+    记录时上一份记录（含 `doneProof` / `evidence`）**无声消失**、`concertoai-instruction-history.jsonl`
+    查不到（实测：候选 11 的 done 记录被候选 5 的 `write` 覆盖后 history 里没有这一笔）。现在：
+    - 不论旧 `status` 都先归档再覆盖；`done` / `blocked` / `abandoned` **不提问、不 exit**
+      （`done` 不是冲突，也不是被放弃的）；`kind` **复用 `instruction-archived`**（靠 `status` 区分）；
+    - `status` 取**旧记录真实值**（不沿用 in_progress 分支写死的 `'abandoned'`）；
+    - `done` 记录附 `doneProof` **摘要**（`at` / `head` / `reason` / `tiers`，不含逐条 criteria——
+      逐条证据另有 `.git/concertoai-instruction-evidence/*.log`）；`blocked` 附 `blockedReason`；
+    - `in_progress` 分支**原样不动**（仍须 `--on-conflict abandon`、仍报三选一、仍 exit 1）；
+    - 新用例 `tests/scripts/instruction-state-write-archive.test.ts` **7 条**（含否定面「首次 write
+      不写空壳」+ in_progress 不回归）；变异探针 M1/M2/M3 各自精确红（5 / 3 / 7）、还原 sha 一致；
+      三环境 verify **205 文件 / 2964 用例**同数全绿。
   - `instruction-state` 的判据现在可以标 `superseded`（须 `--approved-by user`），且「哪条判据有效」收敛为
     **唯一来源**（`bead2fd` / `c674111`）——改前 `check` 会跳过作废判据、`update --step --status done` 却照样执行，
     于是「写对了却永远推不动」；现在 `check` / `dedup` / 步进三个入口同取一处，全被作废时给 `SKIP` 与 `exit 21`。

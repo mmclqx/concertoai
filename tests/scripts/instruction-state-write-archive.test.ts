@@ -28,7 +28,7 @@
  * |---|---|
  * | 退回「只归档 in_progress」 | T1（done 归档）必红 |
  * | `status` 写死 `'abandoned'` | T1（done 真值）与 T3（blocked 真值）红 |
- * | 每次 write 都归档（连「首次 write」也写一条空壳） | T2 否定面红 |
+ * | 每次 write 都归档（连「首次 write」也写一条空壳） | T6 否定面红（该变异同时污染每条用例的首次 write，故不止 T6 红） |
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
