@@ -299,10 +299,18 @@ function runCriterion(criterion, opts = {}) {
     maxBuffer: MAX_BUFFER,
   });
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+  // 判定面与摘要面同源（v5.6 候选 13）：`expectContains` 比对的是**屏幕可见文本**，颜色码
+  // （`\u001b[…m`）不进比对——`digestOf` / `collectSignalLines` 早已 `stripAnsi`，这里是唯一漏的判定点
+  // （2026-12-15 实测：vitest 带色输出下 plain 期望 `"Test Files  1 passed"` 恒假红，而摘要里没有颜色码）。
+  // 只剥**输出侧**：`run.output` 仍是原始带色文本（证据全文原样落盘）；期望值按可见文本写
+  // （期望自带颜色码不承诺命中）。
+  const plainOutput = stripAnsi(output);
   const timedOut = r.status === null;
   const exitCode = timedOut ? TIMEOUT_EXIT_CODE : r.status;
   const expect = Array.isArray(criterion.expectContains) ? criterion.expectContains : [];
-  const missing = expect.filter((s) => typeof s === 'string' && s.length > 0 && !output.includes(s));
+  const missing = expect.filter(
+    (s) => typeof s === 'string' && s.length > 0 && !plainOutput.includes(s),
+  );
   // 「已入库」断言：判据自己声明 mustBeTracked，执行器逐个跑 `git ls-files --error-unmatch`。
   // 执行器仍然只做一件事（起子进程、看退出码），**要不要入库由判据自己声明**——
   // 把口径硬编码进执行器，不同判据的不同要求（有的要入库、有的只要本地产物）就表达不出来了。

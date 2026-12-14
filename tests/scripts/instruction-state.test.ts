@@ -533,6 +533,96 @@ describe('check：判据执行（只认 exitCode === 0 + expectContains 命中�
   });
 });
 
+// ── 候选 13：expectContains 比对前先剥 ANSI（与摘要同源）──────────────
+
+describe('候选 13：expectContains 比对前先剥 ANSI（与摘要同源；期望值按屏幕可见文本写）', () => {
+  /**
+   * ## 缺陷（2026-12-15 候选 12 收尾实测，不是推断）
+   *
+   * `runCriterion` 的 `missing` 拿 `output.includes(s)` 比对**含 ANSI 的原始输出**，
+   * 而 `digestOf` 早已 `stripAnsi` ⇒ 同一份 vitest 带色输出「摘要里没有颜色码、判据却不命中」：
+   * 候选 12 的 C1/C2（`expectContains` = `"Test Files  1 passed"`）让 `dedup` 报 `verdict=not-done`，
+   * 而目标用例实跑 7/7、既有 127 条全绿。同族：`verify-guard.mjs:234` 早就 `const clean = stripAnsi(output)`。
+   *
+   * ## 口径（用户裁决取向 ①）
+   *
+   * **只剥输出侧**：`plainOutput = stripAnsi(output)` 后再比对（与摘要同一份 `stripAnsi` 实现，
+   * `lib/signal-lines.mjs`；不新造正则）。
+   * - `run.output` 仍是**原始带色文本**（证据全文原样落盘，T5 钉住）——**这一条是 M3 的断言落点**：
+   *   「把 output 整个换成 stripAnsi 后」T5 必须红，否则 M3 只证明了「用例红了」，
+   *   没证明「run.output 该保持原始带色」；
+   * - **期望值按屏幕可见文本写**：期望自带颜色码**不承诺命中**（两边都剥是另一个取向，本轮不做）。
+   *
+   * ## 配变异探针验证有牙（见执行日志 `.tmp-20261215-c13-mutation.mjs`）
+   *
+   * | 变异 | 咬点 |
+   * |---|---|
+   * | M1 撤掉剥色（`missing` 用回 `output`） | T1 / T4 红 |
+   * | M2 `missing` 恒空 | T2 红（+ 既有「exit 0 但缺 expectContains ⇒ exit 20」） |
+   * | M3 `output` 整体换成 `stripAnsi(output)` | T1 / T4 / T5 红（T5 = 落盘证据丢了原始带色） |
+   */
+
+  /** 真 vitest 汇总行的带色形状（`Test Files` 与 `1 passed` 之间夹着颜色码）——实测取自此机输出。 */
+  const COLORED_CHECK = `node -e "console.log('\\u001b[2m Test Files \\u001b[22m \\u001b[1m\\u001b[32m1 passed\\u001b[39m \\u001b[90m(1)\\u001b[39m')"`;
+
+  const coloredCriterion = {
+    id: 'C1',
+    desc: '带色输出 + 期望按可见文本写',
+    check: COLORED_CHECK,
+    expectContains: ['Test Files  1 passed'],
+    covers: [],
+  };
+
+  it('T1 带色输出命中 plain 期望（修前红：raw.includes=false / plain.includes=true）', () => {
+    expect(writeBase({ doneCriteria: [coloredCriterion] }).code).toBe(0);
+    const r = runCli(['check']);
+    expect(r.code, `带色输出 + 可见文本期望必须 PASS：\n${r.out}`).toBe(0);
+    expect(r.out).toContain('PASS C1');
+  });
+
+  it('T2 **否定面**：带色输出但缺期望 ⇒ 仍 exit 20，digest 明说 expectContains 缺（剥色不得把缺失判定变成恒绿）', () => {
+    const missing = { ...coloredCriterion, expectContains: ['NOT-THERE'] };
+    expect(writeBase({ doneCriteria: [missing] }).code).toBe(0);
+    const r = runCli(['check']);
+    expect(r.code).toBe(20);
+    expect(r.out).toContain('FAIL C1');
+    const evidence = readState().evidence.at(-1);
+    expect(evidence.digest).toContain('expectContains 缺 "NOT-THERE"');
+  });
+
+  it('T3 带色 OK 但 exit(1) ⇒ 仍 exit 20（命中文本不得松掉 exitCode 那条 AND）', () => {
+    const fail = {
+      id: 'C1',
+      desc: '打印了期望文本（带色）但退出码 1',
+      check: `node -e "console.log('\\u001b[32mOK\\u001b[39m'); process.exit(1)"`,
+      expectContains: ['OK'],
+      covers: [],
+    };
+    expect(writeBase({ doneCriteria: [fail] }).code).toBe(0);
+    expect(runCli(['check']).code).toBe(20);
+  });
+
+  it('T4 终态入口同源：带色判据 ⇒ update --set-status done 也走剥色后的比对（exit 0）', () => {
+    expect(writeBase({ doneCriteria: [coloredCriterion] }).code).toBe(0);
+    const r = runCli(['update', '--set-status', 'done', '--reason', '带色输出在终态入口也应命中']);
+    expect(r.code, `终态重跑同样走 runCriterion：\n${r.out}`).toBe(0);
+    expect(readState().status).toBe('done');
+  });
+
+  it('T5 证据全文保留原始带色文本（run.output 不剥色；M3 的断言落点）', () => {
+    expect(writeBase({ doneCriteria: [coloredCriterion] }).code).toBe(0);
+    expect(runCli(['check']).code).toBe(0);
+    const evidence = readState().evidence.at(-1);
+    expect(evidence.logPath).toBeTruthy();
+    const logAbs = path.isAbsolute(evidence.logPath)
+      ? evidence.logPath
+      : path.join(REPO_ROOT, evidence.logPath);
+    const raw = fs.readFileSync(logAbs, 'utf8');
+    expect(raw, '证据全文必须保留原始带色字节（只剥比对面，不剥落盘面）').toContain('\u001b[');
+    expect(raw).toContain('Test Files');
+  });
+});
+
 // ── update：推进步骤 ──────────────────────────────────────────
 
 describe('update --step：推进与「单步 done」的复用语义（docs/12 §4.5）', () => {
