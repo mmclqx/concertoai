@@ -155,7 +155,10 @@ describe('/model 文案 i18n 护栏', () => {
 
   it('G3：`modelCmd` 每个键 zh/en 都非空（防漏填：空串会让屏幕少一行，而 G1 仍绿）', () => {
     const zhKeys = Object.keys(t().modelCmd);
-    expect(zhKeys.length, 'modelCmd 键数变了？见执行日志 28 条').toBe(28);
+    // v5.6 候选 5：新增 `autoNotSupportedByProvider`（非 deepseek + auto 的可读报错）
+    // ⇒ 键数 28 → 29。这条守卫就是为「加键要在此处显式确认」而设的：
+    // 确认项 = 新键 zh/en 两侧都非空（下面两个循环照旧逐键断言）+ 占位符同构（G4）。
+    expect(zhKeys.length, 'modelCmd 键数变了？原 28 条（K18 后）；v5.6 候选 5 +1 ⇒ 29').toBe(29);
     setLocale('en');
     const enKeys = Object.keys(t().modelCmd);
     expect(enKeys).toEqual(zhKeys);

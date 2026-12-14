@@ -135,6 +135,11 @@ export async function applyPeakStrategy(options: PeakSwitchOptions): Promise<Pea
 export interface MaybeSwitchModelOptions {
   /** CLI -m 显式模型（优先于配置 defaultModel）。 */
   cliModel?: string;
+  /**
+   * CLI `--provider`（v5.6 候选 5）：决定 `auto` 能不能展开——**只有 deepseek 认 `auto`**。
+   * 优先级与 `resolveRuntimeProvider` 同口径：本参数 > config.defaultProvider > 'deepseek'。
+   */
+  provider?: string;
   /** 是否为交互式终端（决定 ask 策略是否可提问）。 */
   interactive?: boolean;
   /** 测试注入：配置对象（缺省 loadConfig() 读取 ~/.concertoai/config.json）。 */
@@ -178,6 +183,21 @@ export async function maybeSwitchModel(
   //     · 真正的「升级」（换更贵档）全程仍只由用户 `/model <id>` 确认触发。
   //   展开也不会让「高峰 switch 策略失效」：展开只改 `currentModel` 的**取值**，
   //   而 `strategy` 分支照原样跑 —— 实测 `strategy=switch` 时仍切到 ollama 模型。
+  // ── v5.6 候选 5：非 deepseek + `auto` ⇒ **不展开、不打印，原样透传** ──────────
+  //
+  // 缺陷形态（本轮读码发现）：这儿原先不看 provider 就 `normalizeModelValue(rawModel)`
+  // ⇒ `chat --provider ollama -m auto` 会被静默改成 `deepseek-v4-flash` 发给 ollama
+  // （还打印一句「使用 DeepSeek V4 Flash」）——与本候选的第一处同族：都是把
+  // `auto` 当模型 id，只是一处「原样发出」，一处「错家展开」。
+  // 处置：原样返回，**由下游唯一解析点 `resolveRuntimeProvider` 给出可读报错**
+  // （它知道该 provider 的默认模型、能说清三问）。这里不展开、不打印、也不套
+  // 「保持主模型 auto」这类文案（applyPeakStrategy 的提示会引用 currentModel）。
+  const fileV4 = config as ConcertoAIConfig & { defaultProvider?: string };
+  const effectiveProvider = options.provider ?? fileV4.defaultProvider ?? 'deepseek';
+  if (effectiveProvider !== 'deepseek' && isAutoModel(rawModel)) {
+    return { model: rawModel, switched: false };
+  }
+
   const currentModel = normalizeModelValue(rawModel) ?? rawModel;
   // 未知模型（`normalizeModelValue` 返 undefined）保持原样：**不在这里静默改成默认档**，
   // 让下游 `resolveModel` 去报错退出（那里有可用模型列表，能回答「下一步敲什么」）。

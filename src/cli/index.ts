@@ -75,10 +75,13 @@ async function tryGetApiKey(): Promise<string | undefined> {
  * 切换策略（ask 交互确认 / switch 直接切换 / ignore 保持主模型）。
  * 返回最终生效的模型 ID（可能为本地 ollama 模型）。
  */
-async function resolveStartupModel(cliModel?: string): Promise<string> {
+async function resolveStartupModel(cliModel?: string, provider?: string): Promise<string> {
   const { maybeSwitchModel } = await import('../core/model-switcher');
   const { model } = await maybeSwitchModel({
     cliModel,
+    // v5.6 候选 5：把 `--provider` 传下去——`maybeSwitchModel` 要据此判断
+    // 「这个 provider 认不认 `auto`」（非 deepseek 不展开，交给下游报可读错误）。
+    provider,
     interactive: process.stdin.isTTY === true,
   });
   return model;
@@ -430,7 +433,10 @@ addAutoLowOption(
     // 先解析 -t：写错时**立刻**提示，不必等模型/Key 解析完才让用户知道
     const maxTurns = readMaxTurnsOption(options.maxTurns);
     // -l 仅列会话：不需要模型，跳过高峰切换（避免 ask 策略阻塞）
-    const model = options.list === true ? options.model : await resolveStartupModel(options.model);
+    const model =
+      options.list === true
+        ? options.model
+        : await resolveStartupModel(options.model, program.opts().provider);
     await runChat({
       cwd: process.cwd(),
       apiKey: await getApiKey(),

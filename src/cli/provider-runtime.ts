@@ -16,6 +16,8 @@
  * - ollama：本地无 Key。
  */
 
+import { fmt, t } from '../i18n';
+import { isAutoModel } from '../model/auto';
 import { DeepSeekClient, type ModelClient } from '../model/client';
 import { getDefaultModel } from '../model/models';
 import { getApiKeyFor } from '../store/accounts';
@@ -42,6 +44,17 @@ export interface RuntimeProviderInfo {
   baseUrl: string | undefined;
   /** API Key（ollama 本地为空字符串）。 */
   apiKey: string;
+}
+
+/** 按 Provider 取默认模型 id（唯一口径：解析模型与「auto 不支持」报错引用同一个值）。 */
+function defaultModelForProvider(provider: string): string {
+  if (provider === 'openai') {
+    return OPENAI_DEFAULT_MODEL;
+  }
+  if (provider === 'ollama') {
+    return DEFAULT_OLLAMA_MODEL;
+  }
+  return getDefaultModel().id;
 }
 
 /**
@@ -79,13 +92,30 @@ export async function resolveRuntimeProvider(
     model = cfg.model;
   }
   if (model === undefined) {
-    if (provider === 'openai') {
-      model = OPENAI_DEFAULT_MODEL;
-    } else if (provider === 'ollama') {
-      model = DEFAULT_OLLAMA_MODEL;
-    } else {
-      model = getDefaultModel().id;
-    }
+    model = defaultModelForProvider(provider);
+  }
+
+  // ── v5.6 候选 5：`auto` 只在 DeepSeek 下有含义 ⇒ 非 deepseek 收到它是可读报错 ──
+  //
+  // 缺陷形态（实测）：这里只对 deepseek 展开 `auto`（K14 纪律 2「非 deepseek 不做
+  // 模型表校验」），于是 ollama / openai 下 `auto` **原样透传** ⇒ 字面量 `auto`
+  // 被当成模型 id 发给服务端（400），屏上却只看到 ②b 兜出来的「成本不可用」。
+  //
+  // 为什么不是「按 K14 有意为之」：K14 的用意是**不拦合法模型名**
+  // （`llama3` / `gpt-4o-mini` 不在 DeepSeek 表里，不能判未知），不是「允许把一个
+  // 不存在的 id 发出去」。`auto` 是 DeepSeek 专属预设，对 ollama / openai 无意义。
+  // 故这里只拦 `auto` 这一个值：合法模型名照旧原样透传
+  // （见 tests/cli/provider-auto-nondeepseek.test.ts 的否定面）。
+  // **不静默改成该 Provider 默认模型**——静默替换违反 common.ts 的
+  // 「模型值不能静默替换，否则用户不知道自己在为谁付费」。
+  if (provider !== 'deepseek' && isAutoModel(model)) {
+    console.error(
+      fmt(t().modelCmd.autoNotSupportedByProvider, {
+        provider,
+        defaultModel: defaultModelForProvider(provider),
+      }),
+    );
+    process.exit(1);
   }
 
   // baseUrl：config 显式 > Provider 默认（deepseek 默认 undefined = client 默认端点）

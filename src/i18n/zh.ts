@@ -1183,6 +1183,11 @@ export const zh = {
     resolveAutoNotice:
       '🤖 auto 预设：使用 {label}（不会自动升级；如需更强模型请 /model {target} 手动切换）',
     resolveUnknownModel: '未知模型: {model}（可用: {available} / auto）',
+    // v5.6 候选 5：非 deepseek provider 收到 `auto` ⇒ 启动期可读报错（三问：错在哪 /
+    // 正解是什么 / 下一步敲什么）。**不是「未知模型」那套说法**——那个句子的责任方是用户
+    // 写错模型名，这里用户没有写错，是 `auto` 只在 DeepSeek 下有含义。
+    autoNotSupportedByProvider:
+      '❌ auto 预设仅在 DeepSeek 下有含义（当前 Provider：{provider}）。该 Provider 的默认模型是 {defaultModel}。下一步：用 concertoai --provider {provider} chat -m {defaultModel} 启动，或用 concertoai provider switch deepseek 切回 DeepSeek。',
   },
   usage: {
     line: '💰 本次消耗：{calls} 次调用 ｜ 输入 {input} / 输出 {output} tokens（缓存命中 {cacheHit}）≈ ¥{cost}',

@@ -1240,6 +1240,12 @@ export const en = {
     resolveAutoNotice:
       '🤖 Auto preset: using {label} (never upgrades by itself; run /model {target} manually to use a stronger model)',
     resolveUnknownModel: 'Unknown model: {model} (available: {available} / auto)',
+    // v5.6 候选 5：non-deepseek provider received `auto` ⇒ readable start-up error with
+    // the three answers (what's wrong / the right value / the next command). Not the
+    // "unknown model" wording: the user didn't mistype anything — `auto` only means
+    // something with DeepSeek.
+    autoNotSupportedByProvider:
+      "❌ The auto preset is only meaningful with DeepSeek (current provider: {provider}). This provider's default model is {defaultModel}. Next step: run `concertoai --provider {provider} chat -m {defaultModel}`, or switch back to DeepSeek with `concertoai provider switch deepseek`.",
   },
   /**
    * Cost receipt (K15): printed once by each spending verb (review / commit / fix).

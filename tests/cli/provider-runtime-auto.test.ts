@@ -86,14 +86,37 @@ describe('层 1：resolveRuntimeProvider 展开 auto（chat / run 共用这一�
     expect(runtime.model).toBe('deepseek-v4-pro');
   });
 
-  it('**否定面**：非 deepseek（ollama）不展开 —— 否则 `llama3` 等会被「未知模型」挡死', async () => {
+  it('**否定面（K14 原意）**：非 deepseek（ollama）传合法模型名不展开、不被「未知模型」挡死', async () => {
     const runtime = await resolveRuntimeProvider(configOf({ defaultProvider: 'ollama' }), {
-      model: 'auto',
+      model: 'llama3',
     });
     // 非 deepseek 不做模型表校验，原样透传（K14 纪律 2）。若有人把展开写成无条件的，
-    // 这条会变成 exit 1（被 process.exit 打住）或模型被换成 deepseek 的档 ⇒ 红。
+    // `llama3` 会被当「未知模型」打住 ⇒ 红。
     expect(runtime.provider).toBe('ollama');
-    expect(runtime.model).toBe('auto');
+    expect(runtime.model).toBe('llama3');
+  });
+
+  it('**v5.6 候选 5 翻面**：非 deepseek（ollama）+ `auto` ⇒ 可读报错 exit 1（不再原样透传）', async () => {
+    // 本用例原先写的是「ollama + auto ⇒ runtime.model === 'auto'」（当时当作 K14 有意为之）。
+    // 2026-12-14 用户裁决改判：K14 的用意是「**不拦合法模型名**」，不是「允许把一个不存在的
+    // id 发出去」——`auto` 是 DeepSeek 专属预设，非 deepseek 收到它必须在启动期说清三问。
+    // 原「原样透传」的那条否定面已由上面那条（合法模型名 llama3）接替。
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`EXIT:${code}`);
+    }) as never);
+
+    await expect(
+      resolveRuntimeProvider(configOf({ defaultProvider: 'ollama' }), { model: 'auto' }),
+    ).rejects.toThrow('EXIT:1');
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    const printed = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(printed).toContain('ollama');
+    // 责任方要对：不是「未知模型」（那是用户写错模型名的说法）
+    expect(printed).not.toContain('未知模型');
+    errSpy.mockRestore();
+    exitSpy.mockRestore();
   });
 
   it('deepseek 未知模型 ⇒ 可读提示 + exit 1（不再是「崩溃」）', async () => {
