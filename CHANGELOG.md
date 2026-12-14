@@ -11,7 +11,7 @@
 > 自 5.4.0（2026-11-16）以来：**没有新增用户可见功能**，全部是「把已经说出去的话说准确」的修复
 > （i18n 残渣 / 崩溃 / 单位与括号重复）+ 开发侧判定工具与测试稳定性的整备。
 > 三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` / `LUMEN_LOCALE=en`）
-> **205 文件 / 2964 用例**同数全绿（**2026-12-15 三跑实测**，不是引用旧读数）。
+> **205 文件 / 2969 用例**同数全绿（**2026-12-15 三跑实测**，不是引用旧读数）。
 
 ### Fixed
 
@@ -65,6 +65,16 @@
 ### Changed
 
 - **开发侧判定工具（不面向终端用户）**：
+  - **`instruction-state` 的 `expectContains` 现在比对前先剥 ANSI（与摘要同源）**（`85421d2`，2026-12-15，v5.6 候选 13）：
+    `runCriterion` 的 `missing` 原先拿 `output.includes(s)` 比对**含 ANSI 的原始输出**，而 `digestOf` 早就
+    `stripAnsi` ⇒ 同一份 vitest 带色输出「摘要里没有颜色码、判据却不命中」（候选 12 的 C1/C2
+    `expectContains` 写的是可见文本 `"Test Files  1 passed"`，`dedup` 报 `verdict=not-done` 而用例实跑 7/7）。
+    现在：`plainOutput = stripAnsi(output)` 后再比对（同一份 `lib/signal-lines.mjs` 实现，不新造正则）；
+    `run.output` 仍是**原始带色文本**（证据全文原样落盘）；期望值按**屏幕可见文本**写；
+    三入口（`check` / `--step --status done` / `--set-status done` / `dedup`）都走 `runCriterion`，改一处同时生效。
+    用例 +5（T1 带色命中 / T2 缺期望仍 exit 20 / T3 带色 OK 但 exit(1) 仍 exit 20 / T4 终态同源 /
+    T5 **证据全文保留原始带色**）；变异探针 M1/M2/M3 精确红 3/2/**1（恰好 T5）**，还原 sha 一致；
+    三环境 verify **205 文件 / 2969 用例**同数全绿。
   - **`instruction-state write` 覆盖旧记录时一律先归档再覆盖（不论 `status`）**（`3ab67e5`，2026-12-15，v5.6 候选 12）：
     此前 `cmdWrite` 只在旧记录 `status === 'in_progress'` 时才 `appendHistory` ⇒ 覆盖一条 `done`
     记录时上一份记录（含 `doneProof` / `evidence`）**无声消失**、`concertoai-instruction-history.jsonl`
