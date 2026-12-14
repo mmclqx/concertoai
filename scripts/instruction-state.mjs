@@ -640,6 +640,23 @@ function conflictPrompt(data) {
   console.error(lines.join('\n'));
 }
 
+/**
+ * `doneProof` 的摘要（v5.6 候选 12）：归档一条 `done` 记录时一并留下「怎么收的尾」。
+ *
+ * 只留四点（`at` / `head` / `reason` / `tiers`），不含逐条判据的 digest：
+ * history.jsonl 是「每次覆盖追加一行」的日志，整段 doneProof 会让它迅速膨胀；
+ * 逐条判据的证据在 `.git/concertoai-instruction-evidence/*.log` 里（不制造第二个真相源）。
+ */
+function doneProofDigest(dp) {
+  if (dp === null || typeof dp !== 'object') return null;
+  return {
+    at: dp.at ?? null,
+    head: dp.head ?? null,
+    reason: dp.reason ?? null,
+    tiers: dp.tiers ?? null,
+  };
+}
+
 function measureBaseline(criteria) {
   const state = { measuredAt: nowIso(), note: '写入时实测一遍全部判据：非恒绿空转的自证（docs/12 §9.1）' };
   for (const c of criteria) {
@@ -681,19 +698,52 @@ function cmdWrite(opts) {
   if (loaded.kind === 'corrupt') {
     fail(`记录损坏，先人工处理（已备份 ${loaded.backup ?? '(备份失败)'}），不覆盖`, EXIT.CONFLICT);
   }
-  if (loaded.kind === 'ok' && loaded.data.status === 'in_progress') {
-    if (opts['on-conflict'] !== 'abandon') {
-      conflictPrompt(loaded.data);
-      process.exit(EXIT.CONFLICT);
+  if (loaded.kind === 'ok') {
+    const prev = loaded.data;
+    const prevStatus = prev.status;
+    if (prevStatus === 'in_progress') {
+      // 旧 in_progress 未结：不静默覆盖（docs/12 §3.3）——先报三选一，选 ② 才归档。
+      if (opts['on-conflict'] !== 'abandon') {
+        conflictPrompt(prev);
+        process.exit(EXIT.CONFLICT);
+      }
+      appendHistory({
+        kind: 'instruction-archived',
+        reason: 'write --on-conflict abandon：用户选择放弃旧 in_progress',
+        instruction: prev.instruction,
+        status: 'abandoned',
+        currentStep: prev.currentStep ?? null,
+        lastUpdated: prev.lastUpdated ?? null,
+      });
+    } else {
+      // ── v5.6 候选 12（用户裁决取向 ①）：`done` / `blocked` / `abandoned` 也是历史 ──
+      //
+      // 原先这里只在 `status === 'in_progress'` 时归档 ⇒ 覆盖一条 `done` 记录时上一份
+      // 记录（含 `doneProof`）无条件消失、history.jsonl 里查不到（2026-12-14 实测：
+      // 候选 11 的 done 记录被候选 5 的 write 覆盖后，历史里没有这一笔）。
+      //
+      // 三条口径（用户裁决）：
+      //   ① 不论 status 都先归档再覆盖——不问、不 exit（`done` 不是「冲突」，
+      //      也不是「被放弃的」；把它做成要 `--on-conflict abandon` 是语义错位）；
+      //   ② `kind` **复用 `instruction-archived`**（不新造 kind）：靠 `status` 区分
+      //      「被放弃的 in_progress」与「已收尾被覆盖的 done」；
+      //   ③ `status` 取**旧记录真实值**——不能沿用上面那条写死的 `'abandoned'`
+      //      （把 done 记成 abandoned 是假话）。
+      appendHistory({
+        kind: 'instruction-archived',
+        reason: `write 覆盖旧记录（status=${prevStatus}）自动归档（v5.6 候选 12）`,
+        instruction: prev.instruction,
+        status: prevStatus,
+        currentStep: prev.currentStep ?? null,
+        lastUpdated: prev.lastUpdated ?? null,
+        // done 记录附 doneProof 摘要（只留 at/head/reason/tiers：逐条判据证据另有
+        // `.git/concertoai-instruction-evidence/*.log`，不制造第二个真相源）；
+        ...(prevStatus === 'done' ? { doneProof: doneProofDigest(prev.doneProof) } : {}),
+        ...(prevStatus === 'blocked' && prev.blockedReason
+          ? { blockedReason: prev.blockedReason }
+          : {}),
+      });
     }
-    appendHistory({
-      kind: 'instruction-archived',
-      reason: 'write --on-conflict abandon：用户选择放弃旧 in_progress',
-      instruction: loaded.data.instruction,
-      status: 'abandoned',
-      currentStep: loaded.data.currentStep ?? null,
-      lastUpdated: loaded.data.lastUpdated ?? null,
-    });
   }
 
   const data = {
