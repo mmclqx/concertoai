@@ -11,9 +11,24 @@
 > 自 5.4.0（2026-11-16）以来：**没有新增用户可见功能**，全部是「把已经说出去的话说准确」的修复
 > （i18n 残渣 / 崩溃 / 单位与括号重复）+ 开发侧判定工具与测试稳定性的整备。
 > 三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` / `LUMEN_LOCALE=en`）
-> **202 文件 / 2931 用例**同数全绿（**2026-12-06 三跑实测**，不是引用旧读数）。
+> **204 文件 / 2957 用例**同数全绿（**2026-12-14 三跑实测**，不是引用旧读数）。
 
 ### Fixed
+
+- **非 DeepSeek provider（ollama / openai / 自定义端点）传 `auto` 时给出可读报错，不再把字面量 `auto` 当模型 id
+  发出去**（`44836d7`，2026-12-14，v5.6 候选 5）：
+  `auto` 是 DeepSeek 专属预设；`resolveRuntimeProvider` 只在 deepseek 分支展开它（K14「非 deepseek 不做模型表
+  校验」），于是 ollama / openai 下 `auto` **原样透传**——字面量 `auto` 被当成模型 id 发给服务端（400），
+  屏上只看到「成本不可用」（那是 ②b 的兜底，不指向真因）。同族第二处：chat 启动链的 `maybeSwitchModel`
+  不看 provider 就把 `auto` 展成 deepseek 起始档（`chat --provider ollama -m auto` 反而会把
+  `deepseek-v4-flash` 发给 ollama）。现在：
+  - 启动期报错说清三问（错在哪 = `auto` 仅在 DeepSeek 下有含义 + 当前 provider；正解 = 该 provider 的默认
+    模型；下一步 = `concertoai --provider <p> chat -m <默认模型>` 或 `concertoai provider switch deepseek`），
+    `exit 1`；**不静默改成默认模型**（静默替换违反付费透明前提）；
+  - **合法模型名照旧不拦**（`llama3` / `gpt-4o-mini` 原样透传，K14 原意保住）；
+  - 新 i18n 键 `modelCmd.autoNotSupportedByProvider`（zh/en 同构，`modelCmd` 键数 28 → 29）；
+  - 读数：变异探针 M1/M2/M3 各自精确红（6 / 2 / 1 条）、还原 sha 一致；真 TTY（node-pty）base 23/23、
+    m3（去掉 index.ts 传 provider 并重建 dist）⇒ 屏上是「auto 预设：使用 DeepSeek V4 Flash」而没有那句报错。
 
 - **`concertoai chat --model auto` 不再把整个界面打挂**（`0e770b2` / `fce6217` / `0de1f83` / `716b72a`，2026-11-22）：
   `auto` 是 DeepSeek 专属预设（固定起始档 flash），而「`auto` → 具体模型 id」的唯一展开点 `resolveModel` 只被
