@@ -11,7 +11,7 @@
 > 自 5.4.0（2026-11-16）以来：**没有新增用户可见功能**，全部是「把已经说出去的话说准确」的修复
 > （i18n 残渣 / 崩溃 / 单位与括号重复）+ 开发侧判定工具与测试稳定性的整备。
 > 三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` / `LUMEN_LOCALE=en`）
-> **205 文件 / 2969 用例**同数全绿（**2026-12-15 三跑实测**，不是引用旧读数）。
+> **205 文件 / 2975 用例**同数全绿（**2026-12-15 三跑实测**，不是引用旧读数）。
 
 ### Fixed
 
@@ -65,6 +65,11 @@
 ### Changed
 
 - **开发侧判定工具（不面向终端用户）**：
+  - **`instruction-state` 证据日志 header 现在记录判据耗时 `# durationMs: <毫秒>`**（`4047b44`，2026-12-15，v5.6 候选 9）：
+    原先 `verify-guard` 通过时证据只有一行 `C9a OK N 文件 / N 用例`，事后看不出 verify 跑了多久。
+    `runCriterion` 记 `startedAt` / `durationMs` 并回传（只测子进程那段），`writeEvidenceLog` 在 `# at:` 后写一行
+    `# durationMs: <毫秒>`；**JSON 证据条目不写 `durationMs`**（不进 digest / pass 判定）；`verify-guard.mjs` 一行不改、
+    不碰时钟（通过行仍无耗时后缀）。用例 +6（T1–T6），变异探针 M1/M2/M3 精确红 4/2/2、还原 sha 一致。
   - **`instruction-state` 的 `expectContains` 现在比对前先剥 ANSI（与摘要同源）**（`85421d2`，2026-12-15，v5.6 候选 13）：
     `runCriterion` 的 `missing` 原先拿 `output.includes(s)` 比对**含 ANSI 的原始输出**，而 `digestOf` 早就
     `stripAnsi` ⇒ 同一份 vitest 带色输出「摘要里没有颜色码、判据却不命中」（候选 12 的 C1/C2
