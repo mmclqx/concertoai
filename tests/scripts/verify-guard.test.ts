@@ -261,3 +261,18 @@ describe('verify-guard：注入开关真的生效（探针通电）', () => {
     expect(without.out).toContain('退出码=9');
   });
 });
+
+describe('候选 9：verify-guard 不碰时钟（耗时只进 instruction-state 证据 header）', () => {
+  it('T5 通过行行尾无耗时后缀（^C\\w+ OK \\d+ 文件 / \\d+ 用例$）+ 源码不含时钟调用', () => {
+    writeReadme(2, 3);
+    const emitter = writeEmitter();
+    const r = runGuard(['--id', 'C4a', '--cmd', cmdFor(emitter)], { GUARD_MODE: 'ok' });
+    expect(r.code).toBe(0);
+    // 通过行整行匹配：行尾不许出现 `（12.3ms）` 之类的耗时后缀
+    expect(r.out.trim()).toMatch(/^C\w+ OK \d+ 文件 \/ \d+ 用例$/);
+
+    // 源码护栏：guard 不读时钟（耗时由 instruction-state 在 runCriterion 里测）
+    const src = fs.readFileSync(GUARD, 'utf8');
+    expect(src).not.toMatch(/Date\.now|performance\.now|hrtime/);
+  });
+});

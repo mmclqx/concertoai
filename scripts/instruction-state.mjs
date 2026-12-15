@@ -291,6 +291,8 @@ function appendHistory(entry) {
  */
 function runCriterion(criterion, opts = {}) {
   const timeoutMs = Number(criterion.timeoutMs) > 0 ? Number(criterion.timeoutMs) : DEFAULT_TIMEOUT_MS;
+  // v5.6 候选 9：只测子进程这一段（诊断读数，写进证据 header，不参与判定）
+  const startedAt = Date.now();
   const r = spawnSync(criterion.check, {
     shell: true,
     cwd: opts.cwd ?? repoRoot(),
@@ -298,6 +300,7 @@ function runCriterion(criterion, opts = {}) {
     timeout: timeoutMs,
     maxBuffer: MAX_BUFFER,
   });
+  const durationMs = Date.now() - startedAt;
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}`;
   // 判定面与摘要面同源（v5.6 候选 13）：`expectContains` 比对的是**屏幕可见文本**，颜色码
   // （`\u001b[…m`）不进比对——`digestOf` / `collectSignalLines` 早已 `stripAnsi`，这里是唯一漏的判定点
@@ -317,7 +320,17 @@ function runCriterion(criterion, opts = {}) {
   const tracked = Array.isArray(criterion.mustBeTracked) ? criterion.mustBeTracked : [];
   const untracked = tracked.filter((p) => typeof p === 'string' && p.length > 0 && !isTrackedRel(p));
   const pass = !timedOut && exitCode === 0 && missing.length === 0 && untracked.length === 0;
-  return { checkId: criterion.id, cmd: criterion.check, exitCode, pass, missing, untracked, timedOut, output };
+  return {
+    checkId: criterion.id,
+    cmd: criterion.check,
+    exitCode,
+    pass,
+    missing,
+    untracked,
+    timedOut,
+    durationMs,
+    output,
+  };
 }
 
 /**
@@ -394,6 +407,9 @@ function writeEvidenceLog(run, stepId) {
     `# exitCode: ${run.exitCode}`,
     `# pass: ${run.pass}`,
     `# at: ${nowIso()}`,
+    // v5.6 候选 9：耗时是**诊断读数**——只写证据 header，不进 JSON 证据条目、
+    // 不进 digest / pass 判定（任何断言都不许拿耗时做比较，guard 更不许因它判红判绿）。
+    `# durationMs: ${run.durationMs}`,
     '# --- 以下为 stdout+stderr 全文 ---',
     '',
   ].join('\n');

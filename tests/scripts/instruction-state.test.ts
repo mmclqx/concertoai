@@ -623,6 +623,143 @@ describe('候选 13：expectContains 比对前先剥 ANSI（与摘要同源；�
   });
 });
 
+// ── 候选 9：耗时进证据 header，guard 不碰时钟 ────────────────────
+//
+// 病：`verify-guard` 通过时证据只有一行（`C4a OK 202 文件 / 2924 用例`），
+// 事后看不出「verify 真跑了多久」。
+//
+// 口径（2026-12-15 用户裁决）：**耗时只进 `instruction-state` 证据 header**
+// （`# durationMs: <毫秒>`，紧跟 `# at:`），只测子进程那段；**不进 JSON 证据条目**、
+// **不进 digest / pass 判定**；`verify-guard.mjs` 一行不改（通过行仍是
+// `C9a OK N 文件 / N 用例`，不含耗时）。
+//
+// 配变异探针验证有牙（M1 删 header 行 / M2 durationMs 恒 0 / M3 拿 durationMs 做 pass 判定）：
+//
+// | 变异 | 咬点 |
+// |---|---|
+// | M1 删 `# durationMs:` header 行 | T1 / T2 / T3 / T4 红（T4 也要从 header 读耗时） |
+// | M2 durationMs 恒 0 | T3（下界 0.8×timeoutMs）+ T4（相对比较）红 |
+// | M3 拿 durationMs 做 pass 判定 | T6（源码护栏）+ 行为上 sleep 判据变 fail |
+describe('候选 9：耗时进证据 header（诊断读数，不参与判定）', () => {
+  const logTextOf = (evidence: { logPath: string }): string => {
+    const abs = path.isAbsolute(evidence.logPath)
+      ? evidence.logPath
+      : path.join(REPO_ROOT, evidence.logPath);
+    return fs.readFileSync(abs, 'utf8');
+  };
+
+  const durationOf = (logText: string): number => {
+    const m = logText.match(/^# durationMs: (\d+)$/m);
+    expect(m, `header 缺 # durationMs: <毫秒>：\n${logText.slice(0, 400)}`).toBeTruthy();
+    return Number(m?.[1]);
+  };
+
+  it('T1 通过判据：证据 header 有 # durationMs: \\d+；JSON 证据条目不写 durationMs', () => {
+    expect(writeBase({ doneCriteria: [countingCriterion('C1')] }).code).toBe(0);
+    expect(runCli(['check']).code).toBe(0);
+    const evidence = readState().evidence.at(-1);
+    expect(evidence.logPath).toBeTruthy();
+    const logText = logTextOf(evidence);
+    expect(durationOf(logText)).toBeGreaterThanOrEqual(0);
+    // 紧跟在 `# at:` 之后（# at: 后下一行就是 durationMs）
+    expect(logText).toMatch(/^# at: .*\n# durationMs: \d+\n/m);
+    // JSON 证据条目**不写** durationMs（不进 digest、不进 pass 判定）
+    expect(evidence).not.toHaveProperty('durationMs');
+    expect(JSON.stringify(evidence)).not.toContain('durationMs');
+  });
+
+  it('T2 失败判据：证据 header 也有 # durationMs: \\d+（诊断只加在绿上没有意义）', () => {
+    expect(writeBase({ doneCriteria: [countingCriterion('C1', 1)] }).code).toBe(0);
+    expect(runCli(['check']).code).toBe(20);
+    const evidence = readState().evidence.at(-1);
+    const logText = logTextOf(evidence);
+    expect(durationOf(logText)).toBeGreaterThanOrEqual(0);
+    expect(evidence).not.toHaveProperty('durationMs');
+  });
+
+  it('T3 超时路径：durationMs ≈ timeoutMs（下界 0.8×timeoutMs 咬住恒 0，上界 3×timeoutMs 防满载假红）', () => {
+    const timeoutMs = 300;
+    const timeoutCriterion = {
+      id: 'C1',
+      desc: '超时判据（sleep 4s，budget 300ms）',
+      check: 'node -e "setTimeout(()=>{}, 4000)"',
+      expectContains: [],
+      covers: [],
+      timeoutMs,
+    };
+    const file = writePayload(basePayload({ doneCriteria: [timeoutCriterion] }));
+    expect(runCli(['write', '--file', file, '--skip-baseline']).code).toBe(0);
+    const r = runCli(['check']);
+    expect(r.code).toBe(20);
+    expect(r.out).toContain('超时');
+    const evidence = readState().evidence.at(-1);
+    const durationMs = durationOf(logTextOf(evidence));
+    // 下界不能是 0：否则「durationMs 恒 0」也能过下界（M2 探针的咬点）
+    expect(durationMs).toBeGreaterThanOrEqual(timeoutMs * 0.8);
+    // 上界取宽：满载时 spawnSync 结束可能略晚于 timeoutMs，硬卡 close 值有假红风险
+    expect(durationMs).toBeLessThanOrEqual(timeoutMs * 3);
+    expect(evidence).not.toHaveProperty('durationMs');
+  });
+
+  it('T4 相对比较：sleep 1500ms 的判据 durationMs 严格大于立即返回的判据（咬「恒 0」废实现）', () => {
+    const sleepCriterion = {
+      id: 'C1',
+      desc: 'sleep 1500ms',
+      check: 'node -e "setTimeout(()=>{}, 1500)"',
+      expectContains: [],
+      covers: [],
+    };
+    const fastCriterion = {
+      id: 'C2',
+      desc: '立即返回',
+      check: 'node -e "process.exit(0)"',
+      expectContains: [],
+      covers: [],
+    };
+    const file = writePayload(
+      basePayload({
+        doneCriteria: [sleepCriterion, fastCriterion],
+        steps: [
+          {
+            id: 1,
+            goal: '第一步',
+            targets: ['docs/12'],
+            criteria: ['C1', 'C2'],
+            status: 'pending',
+          },
+        ],
+      }),
+    );
+    expect(runCli(['write', '--file', file, '--skip-baseline']).code).toBe(0);
+    const r = runCli(['check']);
+    expect(r.code, `两条判据都应通过：\n${r.out}`).toBe(0);
+    const evidence = readState().evidence.slice(-2);
+    const sleepEv = evidence.find((e: { checkId: string }) => e.checkId === 'C1');
+    const fastEv = evidence.find((e: { checkId: string }) => e.checkId === 'C2');
+    expect(sleepEv).toBeTruthy();
+    expect(fastEv).toBeTruthy();
+    const sleepMs = durationOf(logTextOf(sleepEv));
+    const fastMs = durationOf(logTextOf(fastEv));
+    expect(sleepMs).toBeGreaterThan(fastMs);
+  });
+
+  it('T6 源码护栏：durationMs 不参与比较、不进 pass 判定（M3 拿它做判定 ⇒ 这条红）', () => {
+    const src = fs.readFileSync(path.join(REPO_ROOT, 'scripts/instruction-state.mjs'), 'utf8');
+    const withDur = src.split(/\r?\n/).filter((l) => l.includes('durationMs'));
+    // 正例自证：源码里必须真有 durationMs 字样，否则本条护栏恒绿
+    expect(withDur.length).toBeGreaterThan(0);
+    const comparison = /(>=|<=|===|!==|==|!=|>|<)/;
+    const offenders = withDur.filter((l) => {
+      const stripped = l.replace(/=>/g, '');
+      return comparison.test(stripped) || /\bpass\b/.test(stripped);
+    });
+    expect(
+      offenders,
+      `durationMs 只允许「记时间 / 写 header / 回传」，不许出现在比较或 pass 判定里：\n${offenders.join('\n')}`,
+    ).toEqual([]);
+  });
+});
+
 // ── update：推进步骤 ──────────────────────────────────────────
 
 describe('update --step：推进与「单步 done」的复用语义（docs/12 §4.5）', () => {
