@@ -27,16 +27,26 @@
  * 10. **tests 的「处」** = 落在断言谓词实参里的含 Han 字面量；谓词沿用 `docs/14` §二 的 5 个：
  *     `toContain` / `includes` / `toBe` / `toEqual` / `toMatch`（词法实时带括号帧，取最内层「有名字的」
  *     调用帧）。
+ * 11. **五类分类器（v5.7 T3.1，`classifyTestOccurrences` / `classifyProject`）**：对 `--scope=tests`
+ *     的 items 按固定顺序归类 —— ① 命中 `DISK_FORMAT_LITERALS` ⇒ `b`（**先判 (b)**，
+ *     (b) 永远不进 (a) 处数）；② 被测模块 `hasI18n`（模块级判据，与 `docs/14` 的 621 同口径）⇒ `a`；
+ *     ③ `tests/scripts/*` 且字面量命中 `scripts/` 字符串 ⇒ `c3`；④ 被测模块有未走 i18n 的
+ *     且 verdict 非 `neither` ⇒ `c1`；⑤ 其余 ⇒ `c2`。`verdict`（exact/loose/neither）只作辅助列。
+ *     批次表 = `a>0` 的文件，优先级 `P0`(`tests/ui/*` + `tests/cli/doctor*`) / `P1`(其余
+ *     `tests/cli/*`) / `P2`(其他)，档内处数降序、同数路径字典序。
  *
  * ## 已知边界（不假装覆盖）
  *
  * - 正则字面量按「前一个非空白字符」启发式识别（`a / b` 是除、`= /re/` 是正则）；`=>` 之后的 `/`
  *   会被当除法（`<` / `>` 不进正则触发集，否则 `</Text>` 会被误当正则）。
+ *   **TSX 标签属性层（`tagState !== null` 且 `depth === braceDepth`）不启用正则分支**——
+ *   否则 `<App ctx={{ cwd: tmp }} />` 的自闭合 `/`（前一字符 `}` 在 `REGEX_PREV` 里）会被当正则起点，
+ *   把后面整段代码吞成一段 `jsx-text`（v5.7 T3.1 实测抓到 39 处，已修 + S19 自证钉住）。
  * - JSX 文本的 `>` 判据是启发式：`a > b ? ...` 这类比较在 `.tsx` 里也可能触发文本段
  *   （文本段到下一个 `<` 或 `{` 为止）。样本实测：见 `docs/15` 的抽样复核。
  * - 多行字符串（`\` 续行）按 JS 语义还原；未闭合字符串遇到换行即止（不吞下一行）。
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 /** 「含中文」判据：至少 1 个汉字（纯全角标点 / emoji 不算）。 */
@@ -52,6 +62,34 @@ export const MIN_OCCURRENCES = 100;
 
 /** 排除的路径前缀（词典本体）。 */
 export const EXCLUDED_SRC_PREFIX = 'src/i18n/';
+
+/**
+ * (b) 类「磁盘格式契约」字面量清单（`docs/14` §四 的 17 行 = **15 个不同字面量**；T3.1 复原）。
+ *
+ * 这些字面量守的是**写到磁盘的文件格式**（交接单四栏标题 / `> 键:` 头部 / 生成模板的小节名），
+ * **不许**改成 `t()`（读侧 `headerValue(text, '项目')` 按中文键匹配，实测英文头部 ⇒ `undefined`
+ * ⇒ `prune` 把真交接单判成可清理）。分类器**先判 (b) 再判 (a)/(c)** ⇒ 它们永远不进 (a) 处数。
+ *
+ * 机器校验：`classifyTestOccurrences` 输出里这些字符串的 `class === 'b'`，且 `class === 'a'`
+ * 的条目文本与它们不相交（见 `tests/scripts/i18n-scan.test.ts` 的 T3.1 用例）。
+ */
+export const DISK_FORMAT_LITERALS = Object.freeze([
+  '> 会话: sess-9',
+  '> 写入时间: 2026-11-14T12:00:00.000Z',
+  '> 退出原因: interrupted',
+  '> 退出原因: completed',
+  '> 退出原因: error',
+  '## ① 做到哪一步',
+  '## ④ 为什么退出',
+  '## 项目定位',
+  '## 技术栈',
+  '## 常用命令',
+  '## 守护要点',
+  '## 技术债',
+  '## 提交前检查',
+  '## 技能描述',
+  '# 项目规则（来自 AGENTS.md）',
+]);
 
 /** 解码 JS 字符串转义（`\u4e2d` 等）后再判 Han —— 转义感知。 */
 export function decodeEscapes(raw) {
@@ -360,7 +398,12 @@ export function scanSource(source, { file = '', isTsx = false } = {}) {
         i += 2;
         continue;
       }
-      if (ch === '/' && REGEX_PREV.has(lastNonWs)) {
+      // 正则字面量分支。**TSX 标签内（`tagState !== null` 且 `depth === braceDepth`）不启用**：
+      //   `<App ctx={{ cwd: tmp }} />` 的自闭合 `/` 前一非空白字符是 `}`（在 REGEX_PREV 里）⇒
+      //   会被当正则起点，`scanRegex` 吃到下一个 `/`（常在下一行断言里）= 把后续代码整段吞成
+      //   一段 `jsx-text`（v5.7 T3.1 实测：tests/ui/approval-degrade.test.tsx:258 等 39 处）。
+      //   标签属性层（braceDepth 那一层）不会出现除法，`/` 只可能是自闭合 `/>`。
+      if (ch === '/' && REGEX_PREV.has(lastNonWs) && !(isTsx && tagState !== null && depth === tagState.braceDepth)) {
         i = scanRegex(i);
         lastIdent = null;
         lastNonWs = '/';
@@ -703,8 +746,211 @@ export function scanProject({ root = process.cwd(), scope = 'src', readFile = re
   };
 }
 
+// ── (a)/(b)/(c) 分类器（v5.7 T3.1，docs/14 §三 的五类复原）──────────────
+
 /**
- * 正例自证探针（探针通电；不咬 ⇒ 该段读数作废）。18 条，内联样本，每跑必跑。
+ * 批次表优先级档（`docs/14` §九，用户 2026-12-16 确认）：
+ * - `P0`：`tests/ui/*` 与 `tests/cli/doctor*`（用户直接看到、且模块已走 i18n）
+ * - `P1`：其余 `tests/cli/*`
+ * - `P2`：其他目录（`tests/reviewer/*`、`tests/core/*` …）
+ */
+export function priorityForTestFile(file) {
+  const rel = String(file ?? '').split(path.sep).join('/');
+  if (rel.startsWith('tests/ui/') || rel.startsWith('tests/cli/doctor')) return 'P0';
+  if (rel.startsWith('tests/cli/')) return 'P1';
+  return 'P2';
+}
+
+/**
+ * 一个测试文件的**模块级事实**（`docs/14` §三 的 (a) 判据：被测模块是否走 i18n）。
+ *
+ * - 取测试文件**直接** import（非 `import type`）且落在 `src/` 下的相对模块；
+ *   目录 import 落 `index.ts(x)`、`.tsx` 也收（`docs/14` §十 记过漏 `.tsx` 把 `ui/App`
+ *   的 50 处错划进 (c)）。
+ * - 任一模块 `hasI18nImport`（绑定含 `t`/`fmt`）⇒ `hasI18n: true`；
+ *   任一模块没走 i18n ⇒ `hasNonI18n: true`（(c1) 的候选面）。
+ */
+export function inspectTestModule(root, rel, readFile = readFileSync) {
+  const base = path.resolve(root);
+  let src = '';
+  try {
+    src = String(readFile(path.join(base, rel), 'utf8'));
+  } catch {
+    return { hasI18n: false, hasNonI18n: false, modules: [] };
+  }
+  const resolved = [];
+  for (const m of src.matchAll(/\bimport\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g)) {
+    const clause = m[1].trim();
+    if (/^type\b/.test(clause)) continue;
+    const spec = m[2];
+    if (!spec.startsWith('.')) continue;
+    const joined = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
+    if (!joined.startsWith('src/')) continue;
+    for (const c of [joined, `${joined}.ts`, `${joined}.tsx`, `${joined}/index.ts`, `${joined}/index.tsx`]) {
+      try {
+        if (statSync(path.join(base, c)).isFile()) {
+          resolved.push(c);
+          break;
+        }
+      } catch {
+        // 候选不存在，继续试下一个后缀
+      }
+    }
+  }
+  const modules = [...new Set(resolved)];
+  let hasI18n = false;
+  let hasNonI18n = false;
+  for (const mod of modules) {
+    let content = '';
+    try {
+      content = String(readFile(path.join(base, mod), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (hasI18nImport(content)) hasI18n = true;
+    else hasNonI18n = true;
+  }
+  return { hasI18n, hasNonI18n, modules };
+}
+
+/** `scripts/**\/*.{mjs,js,mts,ts}` 的全部字面量文本集合（(c3) 的比对源）。 */
+export function collectScriptLiteralTexts(root, readFile = readFileSync) {
+  const base = path.resolve(root);
+  const texts = new Set();
+  const skipDirs = new Set(['node_modules', '.git', 'dist', 'coverage']);
+  const walk = (dirAbs, rel) => {
+    let entries;
+    try {
+      entries = readdirSync(dirAbs, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const childAbs = path.join(dirAbs, e.name);
+      const childRel = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (skipDirs.has(e.name)) continue;
+        walk(childAbs, childRel);
+        continue;
+      }
+      if (!/\.(mjs|js|mts|ts)$/.test(e.name)) continue;
+      let content;
+      try {
+        content = String(readFile(childAbs, 'utf8'));
+      } catch {
+        continue;
+      }
+      for (const lit of scanSource(content, { file: childRel, isTsx: false }).literals) {
+        if (lit.text) texts.add(lit.text);
+      }
+    }
+  };
+  walk(path.join(base, 'scripts'), 'scripts');
+  return texts;
+}
+
+/**
+ * 把 `--scope=tests` 的 items 分成五类（**纯函数**：不做任何读盘）。
+ *
+ * 判据顺序（先判 (b) 再判 (a)/(c) ⇒ (b) 永远不进 (a) 处数）：
+ * 1. 字面量命中 `diskFormatLiterals` ⇒ `b`
+ * 2. 被测模块 `hasI18n`（模块级判据，与 `docs/14` 的 621 同口径）⇒ `a`
+ * 3. `tests/scripts/*` 且字面量命中 `scripts/` 的字符串（严格/宽松任一）⇒ `c3`
+ * 4. 被测模块 `hasNonI18n` 且 Strict/Loose 命中 `src/` 字符串 ⇒ `c1`
+ * 5. 其余 ⇒ `c2`
+ *
+ * 输出：`{ items（每条多带 class）, classes, perFile, batch }`。
+ * `perFile[].exact/loose/neither` 与 `batch[].exact/loose/neither` 是**该类文件里
+ * `class === 'a'` 条目**的 verdict 分列（辅助列，不改 (a) 总数）。
+ */
+export function classifyTestOccurrences(
+  items,
+  { moduleFacts = new Map(), scriptTexts = new Set(), diskFormatLiterals = DISK_FORMAT_LITERALS } = {},
+) {
+  const disk = new Set(diskFormatLiterals);
+  const classes = { a: 0, b: 0, c1: 0, c2: 0, c3: 0 };
+  const perFileMap = new Map();
+  const outItems = [];
+  for (const it of items) {
+    const facts = moduleFacts.get(it.file) ?? { hasI18n: false, hasNonI18n: false };
+    let cls;
+    if (disk.has(it.text)) cls = 'b';
+    else if (facts.hasI18n) cls = 'a';
+    else if (it.file.startsWith('tests/scripts/') && classifyLiteral(it.text, scriptTexts) !== 'neither') cls = 'c3';
+    else if (facts.hasNonI18n && it.verdict && it.verdict !== 'neither') cls = 'c1';
+    else cls = 'c2';
+    classes[cls]++;
+    outItems.push({ ...it, class: cls });
+    if (!perFileMap.has(it.file)) {
+      perFileMap.set(it.file, {
+        file: it.file,
+        total: 0,
+        a: 0,
+        b: 0,
+        c1: 0,
+        c2: 0,
+        c3: 0,
+        exact: 0,
+        loose: 0,
+        neither: 0,
+      });
+    }
+    const p = perFileMap.get(it.file);
+    p.total++;
+    p[cls]++;
+    if (cls === 'a' && (it.verdict === 'exact' || it.verdict === 'loose' || it.verdict === 'neither')) {
+      p[it.verdict]++;
+    }
+  }
+  const perFile = [...perFileMap.values()];
+  const batch = perFile
+    .filter((p) => p.a > 0)
+    .map((p) => ({
+      priority: priorityForTestFile(p.file),
+      file: p.file,
+      a: p.a,
+      exact: p.exact,
+      loose: p.loose,
+      neither: p.neither,
+    }))
+    .sort((x, y) => {
+      if (x.priority !== y.priority) return x.priority < y.priority ? -1 : 1;
+      if (x.a !== y.a) return y.a - x.a;
+      return x.file < y.file ? -1 : x.file > y.file ? 1 : 0;
+    });
+  return { items: outItems, classes, perFile, batch };
+}
+
+/**
+ * 项目级分类：`--scope=tests` 扫描 + 模块级事实 + `scripts/` 字面量 ⇒ 五类。
+ * `kind !== 'checked'` 时（空作用域 / 读不到文件）fail-closed，`classification: null`。
+ */
+export function classifyProject({ root = process.cwd(), readFile = readFileSync } = {}) {
+  const base = path.resolve(root);
+  const scan = scanProject({ root: base, scope: 'tests', readFile });
+  if (scan.kind !== 'checked') {
+    return { kind: 'invalid', reason: scan.reason, scan, items: [], classification: null };
+  }
+  const testFiles = [...new Set(scan.items.map((i) => i.file))];
+  const moduleFacts = new Map();
+  for (const f of testFiles) moduleFacts.set(f, inspectTestModule(base, f, readFile));
+  const scriptTexts = collectScriptLiteralTexts(base, readFile);
+  const res = classifyTestOccurrences(scan.items, { moduleFacts, scriptTexts });
+  return {
+    kind: 'checked',
+    scan,
+    items: res.items,
+    classification: {
+      classes: res.classes,
+      diskFormatLiterals: [...DISK_FORMAT_LITERALS],
+      perFile: res.perFile,
+      batch: res.batch,
+    },
+  };
+}
+
+/**
+ * 正例自证探针（探针通电；不咬 ⇒ 该段读数作废）。19 条，内联样本，每跑必跑。
  *
  * 返回 `{ passed, total, failures }`；`passed === total` 才算通电。
  */
@@ -772,6 +1018,19 @@ export function selfCheck() {
   check('S17', classifyLiteral('项目 {name} 已注册', new Set(['项目 {name} 已注册'])) === 'exact');
   // S18 宽松命中
   check('S18', classifyLiteral('项目', new Set(['项目 {name} 已注册'])) === 'loose');
+  // S19（v5.7 T3.1 回归）：TSX 自闭合 `/>` 的 `/`（前一个非空白字符是 `}`）不是正则起点 ——
+  //   修复前 scanRegex 会从 `/>` 吃到下一行断言里的 `/`，把后续断言吞成一段 jsx-text。
+  {
+    const src = [
+      'const el = <App ctx={{ cwd: tmp }} />;',
+      'await waitFor(() => {',
+      "  expect(f).toContain('批准');",
+      '});',
+      "expect(f).not.toContain('好的');",
+    ].join('\n');
+    const got = hanCount(src, true).filter((l) => l.inAssert);
+    check('S19', got.length === 2 && got.some((l) => l.text === '批准') && got.some((l) => l.text === '好的'));
+  }
 
   return { passed, total, failures };
 }

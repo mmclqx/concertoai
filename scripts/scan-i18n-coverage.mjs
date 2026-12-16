@@ -9,7 +9,11 @@
  *
  *     node scripts/scan-i18n-coverage.mjs                       # 默认 --scope=src
  *     node scripts/scan-i18n-coverage.mjs --scope=tests --json
+ *     node scripts/scan-i18n-coverage.mjs --scope=tests --classify [--json]   # 五类分类器（v5.7 T3.1）
  *     node scripts/scan-i18n-coverage.mjs --scope=src --root=<dir> --min-files=1 --min-occurrences=1
+ *
+ * `--classify` 只配 `--scope=tests`（对 tests 断言做 (a)/(b)/(c1)/(c2)/(c3) 分类）；配 `--scope=src`
+ * ⇒ exit 2。JSON 多一个 `classify: { classes, diskFormatLiterals, perFile, batch }`，items 带 `class`。
  *
  * ## 退出码（每档可分，不合并成 1）
  *
@@ -22,12 +26,13 @@
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import { MIN_FILES, MIN_OCCURRENCES, scanProject, selfCheck } from './lib/i18n-scan.mjs';
+import { MIN_FILES, MIN_OCCURRENCES, classifyProject, scanProject, selfCheck } from './lib/i18n-scan.mjs';
 
 function parseArgs(argv) {
   const opts = {
     scope: 'src',
     json: false,
+    classify: false,
     root: process.cwd(),
     minFiles: MIN_FILES,
     minOccurrences: MIN_OCCURRENCES,
@@ -35,6 +40,10 @@ function parseArgs(argv) {
   for (const arg of argv) {
     if (arg === '--json') {
       opts.json = true;
+      continue;
+    }
+    if (arg === '--classify') {
+      opts.classify = true;
       continue;
     }
     if (arg.startsWith('--scope=')) {
@@ -65,7 +74,7 @@ function parseArgs(argv) {
     }
     if (arg === '--help' || arg === '-h') {
       console.log(
-        '用法: node scripts/scan-i18n-coverage.mjs [--scope=src|tests] [--json] [--root=<dir>] ' +
+        '用法: node scripts/scan-i18n-coverage.mjs [--scope=src|tests] [--json] [--classify] [--root=<dir>] ' +
           '[--min-files=<n>] [--min-occurrences=<n>]',
       );
       process.exit(0);
@@ -75,6 +84,10 @@ function parseArgs(argv) {
   }
   if (opts.scope !== 'src' && opts.scope !== 'tests') {
     console.error(`i18n-scan: --scope 只支持 src / tests，收到 ${opts.scope}`);
+    process.exit(2);
+  }
+  if (opts.classify && opts.scope !== 'tests') {
+    console.error('i18n-scan: --classify 只支持 --scope=tests（五类分类器是对 tests 断言的分类）');
     process.exit(2);
   }
   return opts;
@@ -107,7 +120,8 @@ if (!existsSync(rootAbs) || !statSync(rootAbs).isDirectory()) {
   process.exit(2);
 }
 
-const result = scanProject({ root: rootAbs, scope: opts.scope });
+const classified = opts.classify ? classifyProject({ root: rootAbs }) : null;
+const result = classified ? classified.scan : scanProject({ root: rootAbs, scope: opts.scope });
 
 // ── 档 1：读数无效（空作用域 / 读不到文件）──────────────────────────────
 if (result.kind !== 'checked') {
@@ -160,7 +174,8 @@ const payload = {
   totals: result.totals,
   excluded: 'src/i18n/**',
   selfCheck: { passed: self.passed, total: self.total },
-  items: result.items,
+  items: classified ? classified.items : result.items,
+  ...(classified ? { classify: classified.classification } : {}),
 };
 if (opts.json) {
   emitJson(payload, 0);
@@ -179,4 +194,20 @@ if (opts.scope === 'src') {
       `kinds=literal:${result.kinds.literal},jsx-text:${result.kinds.jsxText} ` +
       `totals=exact:${result.totals.exact},loose:${result.totals.loose},neither:${result.totals.neither}`,
   );
+}
+
+if (classified?.classification) {
+  const c = classified.classification;
+  const sum = c.batch.reduce((s, x) => s + x.a, 0);
+  const n = (p) => c.batch.filter((x) => x.priority === p).length;
+  console.log(
+    `i18n-scan: classify a=${c.classes.a} b=${c.classes.b} c1=${c.classes.c1} c2=${c.classes.c2} c3=${c.classes.c3} ` +
+      `filesWithA=${c.batch.length} batchA=${sum}`,
+  );
+  console.log(`i18n-scan: batch P0=${n('P0')} P1=${n('P1')} P2=${n('P2')}（档内处数降序、同数路径字典序）`);
+  for (const row of c.batch) {
+    console.log(
+      `i18n-scan: | ${row.priority} | ${row.file} | ${row.a} | exact=${row.exact} loose=${row.loose} neither=${row.neither} |`,
+    );
+  }
 }
