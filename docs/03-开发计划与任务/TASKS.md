@@ -36,6 +36,8 @@
 
 **M2 读数（2026-12-16 收尾）**：T2.1 扫描器 `ebea7aa` → `229c452` → `130d32e`（`scripts/lib/i18n-scan.mjs` / `.d.mts` / `scripts/scan-i18n-coverage.mjs` / `tests/scripts/i18n-scan.test.ts` 43 条；变异探针 M1 2 failed / M2 22 failed / M3 1 failed，还原 sha 一致）；`--scope=src` files=202 modules=102 occurrences=1094 noI18n 81/881 kinds=literal:1069,jsx-text:25；`--scope=tests` occurrences=1244 exact 186 / loose 517 / neither 541；README **206 文件 / 3018 用例**（三环境同数）；T2.2 [`docs/15-本地化覆盖分拣.md`](../15-本地化覆盖分拣.md)（四桶 A 465 / B 252 / C 216 / D 161；每桶 12 条抽样；Top 20；建议优先级 P0/P1/P2 + 不做 B/D；已知边界 8 条含「没有机械闸门」）；方案与用户确认落点：[`execution-log-20261216-0355.md`](../execution-log-20261216-0355.md) §二、§四；当次执行日志：[`execution-log-20261216-2145.md`](../execution-log-20261216-2145.md)。**`CHANGELOG [Unreleased]` 不写**（M2 是只读分拣，无用户可见改动）。
 
+**M3 进展（2026-12-16 22:51）**：T3.1 方案已报、**等用户确认**（未开工；`scripts/` `tests/` `src/` 零改动）；方案全文（复尺口径 = `--scope=tests` 同一把尺子 + 五类复原 / 与 621 对账三数法 = 尺子差 + 代码漂移两半 / 批次表 P0=`tests/ui/*`+`tests/cli/doctor*`、P1=其余 `tests/cli/*`、P2=其他 / (b) 0 处进批次表的三条机械校验 / 3 个待确认点）见 [`execution-log-20261216-2251.md`](../execution-log-20261216-2251.md)。
+
 ---
 
 ## 🆕 候选队列（2026-11-14 用户裁决：**2 → 3 → 4 → 1 → A → C**，每条开工前先 `instruction-state write` 登记）
