@@ -10,6 +10,39 @@
 
 > 暂无未发布变更。
 
+## [5.6.1] — 2026-12-17
+
+> **本版无用户可见产品改动**（`src/` 除 `version.ts` 的 `VERSION` 常量外零改动；
+> `package.json` 的 `files` 只有 `dist` / `LICENSES` / `THIRD_PARTY_NOTICES.md` ⇒ 本版新增的 `scripts/` 扫描器
+> **不进 npm 包**）。内容为**开发侧判定工具整备 + 依赖审计修复**；tarball 相对 5.6.0 逐文件 sha256 比对：
+> 183 文件同数、6 个 `dist/` chunk 因 `VERSION` 入包而改名（chunk 内只差 `VERSION` 那一行），另差
+> `package.json`（`version` + `overrides.vite`）与 README 状态行——**无代码行为改动**。
+> 发版号按 plan §2.6 兜底口径取 **5.6.1**（C-3 只分拣、无产品改动 ⇒ 不升 minor）。
+> 三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` / `LUMEN_LOCALE=en`）
+> **206 文件 / 3044 用例**同数全绿（**2026-12-17 三跑实测**）。
+
+### Changed
+
+- **传递依赖 `vite` 收敛到 ≥8.3.7（`overrides`，devDependency，不进包）**：`npm audit` 报 1 条 critical
+  （`vite` 8.3.0–8.3.6：网络可访问的开发服务器可致远程代码执行，GHSA-p4f5-76q4-ffq7），
+  路径为 `vitest@4.1.12 → vite@8.3.6`（开发依赖，**不随 `npm i -g` 装到用户机器**；但重装依赖的开发机上会踩到）。
+  `package.json` 的 `overrides.vite`：`^8.2.4` → `^8.3.7` ⇒ `npm install` ⇒ 实际解析到 **`vite@8.4.4`**
+  （`^` 允许 minor；连带 devDependency `rolldown` 1.2.16 → 1.5.1、`@rolldown/*` / `@oxc-project/types` /
+  `postcss` 等 22 个 lock 条目随之更新，全部 `dev: true`）；`npm audit` 复跑 ⇒ **0 漏洞**（169 包）。
+
+- **开发侧判定工具（不面向终端用户，不进 npm 包）**：
+  - **i18n 覆盖扫描器入库**（`ebea7aa` / `229c452` / `130d32e` / `d3dbee4`，v5.7 M2 + M3 T3.1）：
+    `scripts/lib/i18n-scan.mjs`（口径唯一实现：单遍词法 / 注释排除 / 转义解码 / `\p{Script=Han}` 判据 /
+    严格-宽松两口径 / 18 条自证探针）+ `scripts/lib/i18n-scan.d.mts` + `scripts/scan-i18n-coverage.mjs`
+    （只读入口：`--scope=src|tests` / `--json` / `--classify` / 退出码 0/2/3）+ `tests/scripts/i18n-scan.test.ts`
+    （63 条，含否定面 / 阶梯 / 变异探针表）。`docs/15` 的 (a) 类复尺（`a=695 → 643`）与批次表由它产出。
+  - **C-4 第一批测试断言迁移**（`53e73c3`，v5.7 M3 T3.2）：`tests/cli/doctor-metrics.test.ts`（9 → 12 条）与
+    `tests/ui/approval-modal.test.tsx`（13 → 16 条）**只改断言、不动 `src/`**——期望值换 `t()` / `fmt()` 拼整行，
+    文件末尾新增「双语护栏」各 3 条（en 正向真跑 `runDoctorCommand` / 真渲染 `<ApprovalModal>` + zh 否定面 +
+    字典契约）；变异探针 M1/M1b/M2a/M2b/M5a/M5b 各自精确红。
+  - **文档**：新建 `docs/15-本地化覆盖分拣.md`（四桶分拣 + 抽样 + Top20 + 批次表）；`docs/03-开发计划与任务/`
+    新增 v5.7 计划与任务书；迭代日志 C-1 三处指针 + §十 补记（原文不动）。
+
 ## [5.6.0] — 2026-12-15
 
 > 自 5.4.0（2026-11-16）以来：**没有新增用户可见功能**，全部是「把已经说出去的话说准确」的修复
