@@ -1,2 +1,9 @@
-"* text=auto" 
+# 行尾策略（批 C · 2026-12-17）：仓库内与工作区统一 LF。
+# 为什么必须显式 eol=lf：CI 的 windows-latest runner 自带 core.autocrlf=true ⇒ 没有这条时
+# checkout 出来的 src/ tests/ 全是 CRLF，而 biome formatter 要 LF ⇒ biome check src tests
+# 报「Checked 417 files / Found 417 errors」，全是 Formatter would have printed + ␍ 标记
+# （run 113 @ 348faaf 实测）。
+# 另：原来第一行写的是带引号的 "* text=auto" （且行尾多一个空格）——git 不认引号 ⇒ 这条规则
+# 从未生效（git check-attr text eol -- src/cli/index.ts 实测 text / eol 均 unspecified）。
+* text=auto eol=lf
 .githooks/* text eol=lf
