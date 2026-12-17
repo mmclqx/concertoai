@@ -23,7 +23,7 @@
  * - `3` 作用域疑似空集 / 半失效：`files` 或 `occurrences` 低于下限（防正则/遍历坏掉导致
  *       「0 处待办」的假绿）
  */
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, statSync, writeSync } from 'node:fs';
 import path from 'node:path';
 
 import { MIN_FILES, MIN_OCCURRENCES, classifyProject, scanProject, selfCheck } from './lib/i18n-scan.mjs';
@@ -93,8 +93,30 @@ function parseArgs(argv) {
   return opts;
 }
 
+/**
+ * 把文本**同步**写到 fd 1（stdout）并写完再返回。
+ *
+ * 为什么不用 `console.log` + `process.exit`：stdout 是**管道**时（POSIX 上 CI / 任何
+ * `spawnSync` 捕获都在管道里）`process.stdout` 是异步写，`process.exit()` **不等待 flush**
+ * ⇒ 大 JSON 被截断（run 114 实测：ubuntu/macOS 上「两次 --json 输出不一致」/
+ * `SyntaxError: Unexpected end of JSON input`）。Windows 的管道写是同步的，本机永远绿。
+ * `writeSync(1, …)` 直接走 fd、绕开流缓冲；EAGAIN（非阻塞管道写满）时重试。
+ */
+function writeStdoutSync(text) {
+  const buf = Buffer.from(text, 'utf8');
+  let off = 0;
+  while (off < buf.length) {
+    try {
+      off += writeSync(1, buf, off, buf.length - off);
+    } catch (error) {
+      if (error && error.code === 'EAGAIN') continue;
+      throw error;
+    }
+  }
+}
+
 const emitJson = (payload, code) => {
-  console.log(JSON.stringify(payload, null, 2));
+  writeStdoutSync(`${JSON.stringify(payload, null, 2)}\n`);
   process.exit(code);
 };
 

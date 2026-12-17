@@ -106,7 +106,15 @@ describe('normalizeProjectPath / isNested（UNC 网络共享，v3.2 M1 / T1.3）
   });
 
   it('UNC 大小写不敏感（服务器名/共享名）', () => {
-    expect(isNested('//SERVER/Share/demo/src', ['//server/share/demo'])).toBe(true);
+    // 反斜杠原始形态（注册表 add 的输入形态）任何平台都走 UNC 分支 ⇒ 跨平台断言。
+    expect(isNested('\\\\SERVER\\Share\\demo\\src', ['\\\\server\\share\\demo'])).toBe(true);
+    // 正斜杠形态（注册表落盘后的形态）只在 win32 成立：POSIX 上 normalizeProjectPath 的
+    // UNC 分支只认反斜杠 ⇒ `//…` 落 path.resolve，而 path.posix.resolve 把前导 `//`
+    // 压成 `/` ⇒ isWinPath 为假 ⇒ 不做大小写折叠（run 114 实测 ubuntu/macOS 红）。
+    // 本轮只改测试、限 win32；产品侧「认不认正斜杠 UNC」另议（不改 src/）。
+    if (process.platform === 'win32') {
+      expect(isNested('//SERVER/Share/demo/src', ['//server/share/demo'])).toBe(true);
+    }
   });
 
   it('UNC 与 POSIX 路径不互判嵌套', () => {

@@ -11,7 +11,7 @@
  * - Key 值不写日志、不进入任何输出。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -161,9 +161,12 @@ describe('安全输出', () => {
       await saveAccount('win', KEY, { accountsRoot: root });
       expect(existsSync(path.join(root, 'win', 'config.json'))).toBe(true);
     } else {
-      chmodSync(path.join(root, 'x'), 0o600); // 仅验证函数存在
+      // POSIX：不再对**不存在的文件**直接 chmodSync(`root/x`) —— 那行在 ubuntu / macOS 上
+      // 必抛 ENOENT（run 114 实测）；改成验 saveAccount 自己 chmod 的结果（0600）。
       await saveAccount('posix', KEY, { accountsRoot: root });
-      expect(existsSync(path.join(root, 'posix', 'config.json'))).toBe(true);
+      const saved = path.join(root, 'posix', 'config.json');
+      expect(existsSync(saved)).toBe(true);
+      expect(statSync(saved).mode & 0o777).toBe(0o600);
     }
   });
 });

@@ -199,8 +199,19 @@ describe('write：写入新指令', () => {
   });
 
   it('状态文件被 git 跟踪 ⇒ 拒绝写入 exit 2（ADR-051 红线①代码化）', () => {
-    // 真造一个 git 仓库并把状态文件 add 进去，再让脚本往里写
-    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'instruction-state-tracked-'));
+    // 真造一个 git 仓库并把状态文件 add 进去，再让脚本往里写。
+    //
+    // 路径必须 canonicalize（`realpathSync.native`）：脚本的 `isGitTracked` 拿
+    // `git rev-parse --show-toplevel`（实际路径）与 `CONCERTOAI_INSTRUCTION_DIR`（本用例给的）
+    // 做 `path.relative` 比较 —— 「同一个目录，两种写法」时 relative 会出 `..\..\…`
+    // ⇒ 判成未跟踪（exit 0 而非 2）。CI 实测两处：macOS `os.tmpdir()` 是 `/var/folders/…`
+    // 而 git 回 `/private/var/…`（`/var` 是符号链接）；windows runner 是 8.3 短名
+    // `C:\Users\RUNNER~1\…` 而 git 回 `C:/Users/runneradmin/…`
+    // （run 114 实测：Windows + macOS 红、ubuntu 绿）。
+    // 本机实机自证：8.3 短名经 `realpathSync.native` 回长名（`.tmp-rn-probe.mjs`）。
+    const repo = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'instruction-state-tracked-')),
+    );
     try {
       spawnSync('git', ['init', '-q'], { cwd: repo });
       fs.writeFileSync(

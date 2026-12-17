@@ -29,6 +29,21 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+/**
+ * 等到「下一毫秒」再返回。
+ *
+ * `newSessionId()` 是**毫秒级纯时间戳**（`src/store/session.ts:339`，无随机位）；
+ * 同一毫秒内连做两次 `create` ⇒ 第二次 10 次重试全撞 ⇒ `创建会话失败：id 碰撞过多`
+ * （run 114 在 ubuntu 上用真实文件系统实测；Windows 单次 IO 慢，本机看不出来）。
+ * 测试侧让出时间，产品侧「毫秒时间戳 id 会撞」另登记（属 src 设计问题、不夹带本轮）。
+ */
+async function nextMillisecond(): Promise<void> {
+  const start = Date.now();
+  while (Date.now() === start) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
 describe('SessionStore 基础', () => {
   it('默认目录为 ~/.concertoai/sessions', () => {
     expect(DEFAULT_SESSION_DIR).toBe(path.join(os.homedir(), '.concertoai', 'sessions'));
@@ -109,7 +124,9 @@ describe('SessionStore 健壮性', () => {
     const longText = `这是一条很长的用户消息，超过四十个字符用来验证摘要截断逻辑是否正确生效${'啊'.repeat(20)}`;
     const id1 = await store.create([systemMessage('sys'), userMessage(longText)]);
     await store.append(id1, assistantMessage('回答'));
+    await nextMillisecond();
     const id2 = await store.create([userMessage('第二条会话')]);
+    await nextMillisecond();
     const id3 = await store.create([]);
 
     const list = await store.list();

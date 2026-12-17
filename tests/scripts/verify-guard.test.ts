@@ -70,6 +70,11 @@ function writeReadme(files: number, cases: number): void {
  * 顺带让「注入的命令真的跑了」这件事可以用「marker 文件是否存在」来证明（探针通电）。
  */
 function writeEmitter(): string {
+  // ⚠️ 假 verify 只用 `process.exitCode = N`，**绝不用 `process.exit(N)`**：
+  // stdout 是管道时（verify-guard 用 spawnSync 捕获）Node 的 process.stdout 是异步写，
+  // `process.exit()` 不等待 flush ⇒ 300 行在 POSIX 上被截成 ~180 行
+  // （run 114 实测 ubuntu：「共 300 行，已省略 290 行」红；Windows 管道同步写 ⇒ 本机绿）。
+  // 设 exitCode 后让脚本自然结束，libuv 会把流写完再退出。
   const source = [
     "const fs = require('node:fs');",
     "const mode = process.env.GUARD_MODE || 'ok';",
@@ -78,16 +83,13 @@ function writeEmitter(): string {
     "  out('\\u001b[32m Test Files  2 passed (2)\\u001b[39m');",
     "  out('Tests  3 passed (3)');",
     "  out('TAIL-END-MARKER');",
-    '  process.exit(0);',
     '}',
     "if (mode === 'ok-mismatch') {",
     "  out(' Test Files  1 passed (1)');",
     "  out('Tests  2 passed (2)');",
-    '  process.exit(0);',
     '}',
     "if (mode === 'no-readings') {",
     "  out('随便一串没有读数的输出');",
-    '  process.exit(0);',
     '}',
     "if (mode === 'fail-300') {",
     '  for (let i = 1; i <= 300; i += 1) {',
@@ -95,7 +97,7 @@ function writeEmitter(): string {
     "    else if (i === 300) out('TAIL-END-MARKER');",
     "    else out('line-' + i);",
     '  }',
-    '  process.exit(1);',
+    '  process.exitCode = 1;',
     '}',
     "if (mode === 'sleep') {",
     // 2s 足够跑赢 300ms 的预算，又不会让临时目录被占用太久（Windows 上被杀的孙进程
@@ -103,16 +105,17 @@ function writeEmitter(): string {
     '  setTimeout(() => {}, 2000);',
     '}',
     "if (mode === 'env') {",
-    "  if (process.env.GUARD_FLAG !== 'yes') process.exit(9);",
-    "  out(' Test Files  2 passed (2)');",
-    "  out('Tests  3 passed (3)');",
-    '  process.exit(0);',
+    "  if (process.env.GUARD_FLAG !== 'yes') {",
+    '    process.exitCode = 9;',
+    '  } else {',
+    "    out(' Test Files  2 passed (2)');",
+    "    out('Tests  3 passed (3)');",
+    '  }',
     '}',
     "if (mode === 'touch') {",
     "  fs.writeFileSync(process.env.GUARD_MARKER, 'ran');",
     "  out(' Test Files  2 passed (2)');",
     "  out('Tests  3 passed (3)');",
-    '  process.exit(0);',
     '}',
   ].join('\n');
   const file = path.join(workDir, 'fake-verify.cjs');

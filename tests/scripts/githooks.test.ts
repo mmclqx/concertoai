@@ -239,6 +239,41 @@ const stdoutOf = (r: ReturnType<typeof spawnSync>) => String(r.stdout ?? '');
 /** 有 CJK 字符即判「含中文」（用码点区间，不依赖具体文案）。 */
 const hasCjk = (s: string) => /[\u4e00-\u9fff]/.test(s);
 
+/** `command -v node` 会找的那些文件名（Windows 另有 .exe / .cmd / .bat）。 */
+const NODE_BIN_NAMES =
+  process.platform === 'win32' ? ['node.exe', 'node.cmd', 'node.bat', 'node'] : ['node'];
+
+/** 在 PATH 里找第一个 node 可执行文件；找不到返回 undefined。 */
+function findNodeInPath(pathValue: string): string | undefined {
+  for (const dir of pathValue.split(path.delimiter)) {
+    if (!dir) continue;
+    for (const name of NODE_BIN_NAMES) {
+      const full = path.join(dir, name);
+      if (fs.existsSync(full)) return full;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 从 PATH 里剔掉**所有**含 node 可执行文件的目录（按目录里有没有真文件判，不猜路径）。
+ *
+ * 旧写法只剔 `path.dirname(process.execPath)` 一个目录 ⇒ 在 CI runner 上不够：
+ * ubuntu / macOS / windows 都同时有预装 node 与 `actions/setup-node` 的
+ * hostedtoolcache 目录（Windows 还有 `C:\Program Files\nodejs`）⇒ hook 的
+ * `command -v node` 照样命中、打了提醒 ⇒「PATH 里没有 node ⇒ 静默」这条用例
+ * **三平台全红**（run 114 实测；本机只有一份 node，看不出来）。
+ */
+function stripNodeDirs(pathValue: string): string {
+  return pathValue
+    .split(path.delimiter)
+    .filter((dir) => {
+      if (!dir) return false;
+      return !NODE_BIN_NAMES.some((name) => fs.existsSync(path.join(dir, name)));
+    })
+    .join(path.delimiter);
+}
+
 afterEach(() => {
   for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true });
   tmpDirs = [];
@@ -346,12 +381,15 @@ describe('进度提醒：in_progress 时提醒（只写 stderr）', () => {
       steps: [{ id: 1, status: 'pending' }],
     });
 
-    // 拼一个不含 node 目录的 PATH（git 靠自身 exec-path 找 sh.exe，不依赖 PATH）
-    const nodeDir = path.dirname(process.execPath);
-    const strippedPath = String(process.env.PATH ?? '')
-      .split(path.delimiter)
-      .filter((p) => p && path.resolve(p) !== path.resolve(nodeDir))
-      .join(path.delimiter);
+    // 拼一个不含 node 目录的 PATH（git 靠自身 exec-path 找 sh.exe，不依赖 PATH）。
+    // 必须剔**所有**含 node 的目录，不是只剔 dirname(process.execPath)：CI runner 上有
+    // 第二份 node（hostedtoolcache），只剔一个 ⇒ 本用例三平台全红（run 114 实测）。
+    const strippedPath = stripNodeDirs(String(process.env.PATH ?? ''));
+    // 探针通电自证：剔完真的一个 node 都不剩（否则本条测的就不是「没有 node」）
+    expect(
+      findNodeInPath(strippedPath),
+      'PATH 里仍有 node 可执行文件 ⇒ 本条用例测的不是「没有 node」',
+    ).toBeUndefined();
 
     fs.writeFileSync(path.join(r.dir, 'n1.txt'), 'n', 'utf8');
     r.git(['add', '-A']);
@@ -367,6 +405,30 @@ describe('进度提醒：in_progress 时提醒（只写 stderr）', () => {
     expect(String(r.git(['log', '-1', '--format=%B']).stdout ?? '')).toContain(
       'Agent: no-node-probe',
     );
+  });
+
+  /**
+   * 上一条用例的「剔 PATH」helper 自身有牙（**本机就能红**，不用等 CI）：
+   * 造两个都含 node 可执行文件的目录（模拟 CI runner 的「预装 node + hostedtoolcache」），
+   * 一个不含 node 的目录做否定面。
+   * 变异探针：把 `stripNodeDirs` 换回旧写法（只剔 `dirname(process.execPath)`）⇒ 这条必红
+   * （两个假目录都还在）。
+   */
+  it('stripNodeDirs：多个 node 目录全部剔掉，不含 node 的目录保留（helper 自证）', () => {
+    const dirs = [0, 1].map(() => fs.mkdtempSync(path.join(os.tmpdir(), 'githooks-node-')));
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'githooks-plain-'));
+    tmpDirs.push(...dirs, plain);
+    for (const d of dirs) {
+      const fake = path.join(d, NODE_BIN_NAMES[0] ?? 'node');
+      fs.writeFileSync(fake, 'stub', 'utf8');
+      fs.chmodSync(fake, 0o755);
+    }
+    const pathValue = [...dirs, plain].join(path.delimiter);
+    const stripped = stripNodeDirs(pathValue);
+    expect(stripped.split(path.delimiter)).toEqual([plain]);
+    expect(findNodeInPath(stripped)).toBeUndefined();
+    // 否定面：不剔时 findNodeInPath 必须找得到（否则这条自证是空转）
+    expect(findNodeInPath(pathValue)).toBeDefined();
   });
 
   it('状态文件是坏 JSON ⇒ **静默**（catch 吞掉），提交成功', () => {
