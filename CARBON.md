@@ -55,7 +55,7 @@ src/loop/loop.ts	对话主循环
 src/model/client.ts	DeepSeek SSE 客户端
 src/tools/registry.ts	工具注册表
 src/ui/App.tsx	TUI 根组件
-docs/	所有文档（01-07 编号规范）
+docs/	所有文档（01-15 编号规范；07 是手工测试**报告**，11-手工测试结果/ 是**结果原文**）
 
 ## 开发注意事项
 1. 审批流：编辑与 Shell 命令一律审批（fail-closed），无 yolo 模式
