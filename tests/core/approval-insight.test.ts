@@ -456,7 +456,12 @@ describe('聚合逻辑', () => {
 
 describe('降级矩阵（逐行对应任务书 T8.4）', () => {
   it('① 非 TTY → degraded / non-tty', async () => {
-    const insight = await analyzeApproval(diffOf(added('rm -rf /tmp/x')), { isTTY: false });
+    // 显式 isCI:false：resolveEnvironment 的缺省是 `process.env.CI !== undefined`，
+    // CI runner 天然带 CI=true ⇒ 不钉死会先命中 'ci'（本机没设 CI 永远是绿的）
+    const insight = await analyzeApproval(diffOf(added('rm -rf /tmp/x')), {
+      isTTY: false,
+      isCI: false,
+    });
     expect(insight.degraded).toBe(true);
     expect(insight.degradeReason).toBe('non-tty');
     // 仍然可渲染（结构完整）

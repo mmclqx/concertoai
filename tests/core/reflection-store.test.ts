@@ -122,9 +122,14 @@ describe('buildReflection：字段规则', () => {
 });
 
 describe('projectNameOf：项目名推导', () => {
-  it('正常路径取 basename（Windows 反斜杠与 POSIX 都行）', () => {
+  it('正常路径取 basename（POSIX 路径跨平台；Windows 反斜杠仅 win32 断言）', () => {
     expect(projectNameOf('/home/u/proj')).toBe('proj');
-    expect(projectNameOf('F:\\developer\\2026\\concertoai')).toBe('concertoai');
+    // Windows 反斜杠路径只在本平台断言：src 用的是平台相关的 path.basename，
+    // POSIX 上 `\` 不是分隔符（整串原样返回）⇒ 跨平台跑必红（CI ubuntu / macOS 实测）。
+    // 本轮裁决：只改测试、限平台，不改 src/。
+    if (process.platform === 'win32') {
+      expect(projectNameOf('F:\\developer\\2026\\concertoai')).toBe('concertoai');
+    }
   });
 
   it('空 / 根 / 点 → unknown（不编造）', () => {

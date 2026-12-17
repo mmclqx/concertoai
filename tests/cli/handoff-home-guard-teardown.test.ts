@@ -35,6 +35,15 @@ let originalExitCode: string | number | null | undefined;
 let originalHome: string | undefined;
 let originalUserProfile: string | undefined;
 
+/**
+ * 交接单落点：**必须用 `process.cwd()`**（chdir 之后的规范路径），不能用 `tmpProj`。
+ *
+ * macOS 上 `os.tmpdir()` 是 `/var/folders/...`，而 `process.cwd()` 解析成 `/private/var/...`
+ * （`/var` 是符号链接）⇒ 两者的 sha 项目 key 不同，测试会写到 `globalSetup` 盯的目录之外：
+ * 守卫只报「新建了目录」，内容判据永远看不到这次改动（用例在 ubuntu 上绿、macOS 上红）。
+ */
+const handoffFile = (): string => handoffPath(process.cwd());
+
 /** 交接单正文（结构同 `buildHandoff`，只保留判定要用的头部）。 */
 const handoffText = (session: string): string =>
   [
@@ -89,7 +98,7 @@ describe('teardown 接线：接线真的用了归因结论', () => {
 
   it('测试写的（`> 会话: 无`）⇒ 抛错 + exitCode=1（CI 真的会红）', () => {
     setup();
-    const file = handoffPath(tmpProj);
+    const file = handoffFile();
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, handoffText('无'), 'utf8');
 
@@ -105,7 +114,7 @@ describe('teardown 接线：接线真的用了归因结论', () => {
     // 与这里 `beforeEach` 改过的 `HOME` 不是一回事 ⇒ 必须显式传当前 HOME 下的真实布局路径。
     const realId = await new SessionStore(path.join(tmpHome, '.concertoai', 'sessions')).create([]);
     setup();
-    const file = handoffPath(tmpProj);
+    const file = handoffFile();
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, handoffText(realId), 'utf8');
 
@@ -115,7 +124,7 @@ describe('teardown 接线：接线真的用了归因结论', () => {
 
   it('新增目录 + 内容无会话 ⇒ 两个判据**都**出现在报错里（不只报先命中的那条）', () => {
     setup();
-    const file = handoffPath(tmpProj);
+    const file = handoffFile();
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, handoffText('无'), 'utf8');
 
@@ -132,7 +141,7 @@ describe('teardown 接线：接线真的用了归因结论', () => {
 
   it('形状合法但**查无会话文件**的 id ⇒ 判红（B4 实测的假阴性，不许被形状免罪）', () => {
     setup();
-    const file = handoffPath(tmpProj);
+    const file = handoffFile();
     mkdirSync(path.dirname(file), { recursive: true });
     // 形状与 newSessionId() 完全一致，但真实会话目录里没有它 ⇒ 只可能是测试造的
     writeFileSync(file, handoffText('20261115-120449-301'), 'utf8');

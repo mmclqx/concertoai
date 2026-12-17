@@ -309,27 +309,36 @@ describe('killTree（超时后进程树清理）', () => {
   });
 
   it('Windows：taskkill /pid /T /F 杀进程树，等待 killer 退出后才 resolve', async () => {
-    const child = createMockChild();
-    const killer = createMockChild();
-    const spawnMock = vi.mocked(childProcess.spawn);
-    spawnMock.mockReturnValue(killer as childProcess.ChildProcess);
+    // 平台必须钉死：killTree 按 process.platform 分支，POSIX 上走 kill(-pid) 并立刻 resolve，
+    // 不钉死的话这条「Windows 行为」用例在 ubuntu / macOS 上必然红（本机看不出来）
+    const platformSpy = vi
+      .spyOn(process, 'platform', 'get')
+      .mockReturnValue('win32' as NodeJS.Platform);
+    try {
+      const child = createMockChild();
+      const killer = createMockChild();
+      const spawnMock = vi.mocked(childProcess.spawn);
+      spawnMock.mockReturnValue(killer as childProcess.ChildProcess);
 
-    let resolved = false;
-    const p = killTree(child as childProcess.ChildProcess).then(() => {
-      resolved = true;
-    });
-    // 微任务推进：killTree 内部应已调用 taskkill 但未 resolve（等待 killer close）
-    await Promise.resolve();
-    expect(resolved).toBe(false);
-    expect(spawnMock).toHaveBeenCalledWith(
-      'taskkill',
-      ['/pid', '4242', '/T', '/F'],
-      expect.objectContaining({ windowsHide: true }),
-    );
+      let resolved = false;
+      const p = killTree(child as childProcess.ChildProcess).then(() => {
+        resolved = true;
+      });
+      // 微任务推进：killTree 内部应已调用 taskkill 但未 resolve（等待 killer close）
+      await Promise.resolve();
+      expect(resolved).toBe(false);
+      expect(spawnMock).toHaveBeenCalledWith(
+        'taskkill',
+        ['/pid', '4242', '/T', '/F'],
+        expect.objectContaining({ windowsHide: true }),
+      );
 
-    killer.triggerClose(0);
-    await p;
-    expect(resolved).toBe(true);
+      killer.triggerClose(0);
+      await p;
+      expect(resolved).toBe(true);
+    } finally {
+      platformSpy.mockRestore();
+    }
   });
 
   it('POSIX：进程组 SIGKILL（kill -pid），不调用 taskkill', async () => {

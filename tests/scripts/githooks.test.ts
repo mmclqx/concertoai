@@ -173,6 +173,20 @@ type Repo = {
 };
 
 /**
+ * 把 hook 写成**可执行**文件（0755）。
+ *
+ * POSIX 上 git 是否执行 hook 看的是**工作区文件的可执行位**（不是索引模式 100755）：
+ * `fs.writeFileSync` 新建的文件恒为 0644 ⇒ ubuntu / macOS 上 git 直接忽略它并打印
+ * `hint: The '.githooks/prepare-commit-msg' hook was ignored because it's not set as executable`，
+ * 提醒 / 身份相关用例连带全红。Windows 没有 exec 位概念，本机永远看不出这一条。
+ * 写入后统一 chmod，**不要**在每个调用点各写一遍（漏一处就红一片）。
+ */
+function writeExecutable(file: string, body: string): void {
+  fs.writeFileSync(file, body, 'utf8');
+  fs.chmodSync(file, 0o755);
+}
+
+/**
  * 造一个真仓库：真 hook（默认用仓库里的那份）+ 可选的 pre-commit 对照组。
  * `hookBody` 可替换，用于「删掉某段」的变异探针。
  */
@@ -190,16 +204,11 @@ function makeRepo(opts: { hookBody?: string; withPreCommit?: boolean } = {}): Re
   git(['config', 'core.autocrlf', 'false']);
 
   fs.mkdirSync(path.join(dir, '.githooks'), { recursive: true });
-  fs.writeFileSync(
-    path.join(dir, '.githooks', 'prepare-commit-msg'),
-    opts.hookBody ?? REAL_HOOK,
-    'utf8',
-  );
+  writeExecutable(path.join(dir, '.githooks', 'prepare-commit-msg'), opts.hookBody ?? REAL_HOOK);
   if (opts.withPreCommit) {
-    fs.writeFileSync(
+    writeExecutable(
       path.join(dir, '.githooks', 'pre-commit'),
       '#!/bin/sh\necho "PRE_RAN" >> "$(git rev-parse --git-dir)/marker.txt"\nexit 0\n',
-      'utf8',
     );
   }
   git(['config', 'core.hooksPath', '.githooks']);
@@ -457,7 +466,7 @@ describe('进度提醒：--no-verify 也绕不过（用户补充的验收项）'
       'echo "PCM_RAN" >> "$(git rev-parse --git-dir)/marker.txt"\nexit 0',
     );
     expect(hooked).not.toBe(REAL_HOOK); // 替换必须真的命中
-    fs.writeFileSync(path.join(r.dir, '.githooks', 'prepare-commit-msg'), hooked, 'utf8');
+    writeExecutable(path.join(r.dir, '.githooks', 'prepare-commit-msg'), hooked);
 
     r.writeState({
       schemaVersion: 1,
