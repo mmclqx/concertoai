@@ -10,6 +10,29 @@
 
 > 暂无未发布变更。
 
+## [5.6.3] — 2026-12-19
+
+> **本版无用户可见行为改动**：`src/` 只改 `src/version.ts` 的 `VERSION` 常量；可执行内容全在
+> **开发侧 / CI 侧**（`.github/workflows/macos-rerun.yml` + `scripts/macos-rerun.mjs` +
+> `scripts/lib/macos-rerun.mjs` + 38 条用例）——这些**不进 npm 包**（`package.json` 的 `files` 只有
+> `dist` / `LICENSES` / `THIRD_PARTY_NOTICES.md`）。三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` /
+> `LUMEN_LOCALE=en`）**207 文件 / 3084 用例**同数全绿（**2026-12-19 三跑实测**）。
+
+### Changed
+
+- **CI：macOS job 因 GitHub runner 容量 `cancelled` 时自动补跑（最多 2 次）**
+  （`.github/workflows/macos-rerun.yml` + `scripts/lib/macos-rerun.mjs` + `scripts/macos-rerun.mjs`）：
+  真因是 hosted macOS arm64 资源池（annotation `The job was not acquired by Runner of type hosted …`
+  + `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.`）——
+  最近 15 个 run 里 macOS job **success 7 / cancelled 8 / failure 0**，拿到 runner 就一次通过。
+  新 workflow 由 `workflow_run`（`workflows: ["CI"]` / `types: [completed]`）触发，**只对「`cancelled` 且
+  `runner_name` 为空且 `steps` 为空」的 `verify` job** 调 `POST …/rerun-failed-jobs`，`--watch` 等新
+  attempt 出结论再判，**上限 2 次**（按 `run_attempt` 节流：attempt 1/2 允许、3 起停）；**真红
+  （`failure` / `timed_out` / `startup_failure`）永不重跑**。**不改 macOS 覆盖、不用 `continue-on-error`**。
+  需要 repo secret `MACOS_RERUN_PAT`（fine-grained：Actions=Read and write + Metadata=Read）——
+  `workflow_run` 触发的 workflow 的 `GITHUB_TOKEN` 没有 `actions: write`；缺失/过期则本 job 红（fail-closed）。
+  设置步骤见 `docs/16-CI容量补跑-macOS.md`。
+
 ## [5.6.2] — 2026-12-18
 
 > **本版无用户可见行为改动**：`src/` 只改 `src/ui/ObservabilityPanel.tsx` 的**头注释**（3 行，删掉过期读数

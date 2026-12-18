@@ -1,0 +1,194 @@
+# 16 · CI 容量补跑（macOS）—— 方案 / PAT 设置 / 判据 / 上限
+
+> 落地版本：**5.6.3**（2026-12-19）· 来源：CI 候选 #7（2026-12-19 用户裁决：选 B「`workflow_run` 触发的补跑 workflow」，
+> 「要专业的、彻底的」）
+> 相关：`.github/workflows/macos-rerun.yml` · `scripts/macos-rerun.mjs` · `scripts/lib/macos-rerun.mjs` ·
+> `tests/scripts/macos-rerun.test.ts` · 看板 [`03-开发计划与任务/TASKS.md`](03-开发计划与任务/TASKS.md) CI 候选队列 #7
+
+---
+
+## 一、真因（先确认「要治的是什么」）
+
+**不是代码**。GitHub hosted **macOS arm64** runner 的资源池容量不足：CI run 的 macOS job 排队 **15:00** 后
+conclusion = `cancelled`，此时
+
+- `runner_name` **为空**（从未分配过 runner）
+- `steps` **为 0**（`Set up job` 都还没开始）
+- annotation 原文两条：
+  - `The job was not acquired by Runner of type hosted even after multiple attempts`
+  - `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.`
+
+**实测读数（2026-12-17→19，最近 15 个 run 的 macOS job）**：`success 7 / cancelled 8 / failure 0`。
+⇒ **拿到 runner 就 100% 一次通过**。所以要做的是「**只在这一种真因下自动补跑**」，不是放宽阈值、
+不是跳过 macOS、不是 `continue-on-error`（那等于把 macOS 这道门永久关掉）。
+
+判据出处：`.tmp-c62-mac-tally.out`（一次性脚本，读数抄在 `docs/execution-log-*.md` 里）。
+
+---
+
+## 二、判据（按真因判，三步）
+
+| 步 | 条件 | 动作 | 为什么 |
+|---|---|---|---|
+| 1 | 任一 `verify` job 的 conclusion ∈ `{failure, timed_out, startup_failure}` | **skip / `real-failure`** | **真红永不重跑**——重跑会掩盖缺陷（核心否定面） |
+| 2 | 有非绿 job，但**不是**「`cancelled` + `runner_name` 空 + `steps` 空」三件套 | **skip / `not-capacity`** | 跑了一半被取消 / 有 runner 但非绿 / conclusion 缺失 ⇒ 原因不是容量 |
+| 3 | 非绿全部是容量 cancelled，且 `run_attempt ≤ maxReruns(2)` | **rerun** | 这才叫按真因判 |
+| 3' | 同上但 `run_attempt > maxReruns` | **skip / `max-attempts`** | 上限，防循环 |
+
+**第三种结果 fail-closed**（不当成 skip）：`jobs` 里没有一条 `verify` 开头 / `run_attempt` 缺失或 < 1
+⇒ `invalid`（退出码 3）。**「读不到读数」绝不能当成「不需要重跑」**。
+
+`verify` 是以 job 名前缀判的（`verify (ubuntu-latest, 22)` / `(windows-latest, 22)` / `(macos-latest, 22)`）——
+`smoke` 是 `skipped` 且 `runner_name` 空、`steps` 0 ⇒ **必须被排除**，否则它会把「容量 cancelled」判成
+`not-capacity`、于是永远不重跑（用例 D7 钉这条）。
+
+判据唯一实现在 `scripts/lib/macos-rerun.mjs`（纯函数 `decideRerun`）；入口 `scripts/macos-rerun.mjs`
+**不复制任何判定逻辑**（第二个真相源 = 判据会漂）。
+
+---
+
+## 三、上限（重试次数）与「重跑了几次」怎么看
+
+**按 `run_attempt` 节流，不自己记账**：
+
+```
+run_attempt = 1 + 已重跑次数（含人工重跑）
+已重跑次数 = run_attempt - 1
+```
+
+- `--max-reruns 2` ⇒ `run_attempt` 1 允许重跑（→2）、2 允许重跑（→3）、**3 起停**。
+- 为什么不用自己的计数器：计数器会丢（脚本崩、人工重跑、换机器跑）；`run_attempt` 由 GitHub 单调递增。
+- 为什么 `--watch` 在**本 job 内**等新 attempt 出结论：不依赖「rerun 之后 GitHub 会不会再发上一次
+  `workflow_run`」这个未定行为。即使它也发，`if: … workflow_run.run_attempt == 1`（见 §四）会让它 skip，
+  避免两个驱动源同时去 rerun（打架 + 突破上限）。
+- **怎么看「重跑了几次」**：`--apply --watch` 的 job 会把一张表写进 GitHub Step Summary（`$GITHUB_STEP_SUMMARY`）：
+  `| 第几个 attempt | 判定 | 原因 | 容量 cancelled | 真红 / 其它 |` + `本次实际重跑：**N** 次（上限 2 次）`。
+  那一行 `本次实际重跑` 就是「脚本这次重跑了几次」，`reranSoFar = run_attempt - 1` 是「含人工一共重跑了几次」。
+
+---
+
+## 四、workflow 接线（`.github/workflows/macos-rerun.yml`）
+
+```yaml
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: macos-rerun-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/macos-rerun.mjs --apply --watch --max-reruns 2
+        env:
+          MACOS_RERUN_PAT: ${{ secrets.MACOS_RERUN_PAT }}
+```
+
+四条要点（都有用例钉住，`tests/scripts/macos-rerun.test.ts` F 组）：
+
+1. **只跑 push 到 main 且以 failure 收场的初始 attempt**（`run_attempt == 1`）——PR 不触发、成功的 run 不触发。
+2. **`GITHUB_TOKEN` 不当凭据**（只给 `contents: read`）；`workflow_run` 触发的 workflow 的 `GITHUB_TOKEN`
+   调不动 `rerun-failed-jobs`。
+3. **不 `npm ci`**：脚本只用 Node 内置 `fetch`（零依赖）⇒ 省时间、少失败面。
+4. `timeout-minutes: 60`：`--watch` 最坏 = 2 次 × 15 分钟排队 + 跑测，超时兜底。
+
+### 为什么 `rerun-failed-jobs` 能重跑「cancelled」的 job（实测，不是推断）
+
+run `50109165017` 的 per-attempt job 数据（`/actions/runs/{id}/attempts/{n}/jobs`）：
+
+| attempt | ubuntu | windows | macOS |
+|---|---|---|---|
+| 1 | ✅ 17:05:16 | ✅ 17:05:16 | **cancelled** `runner=(none)` |
+| 2 | ✅ **started_at 仍 17:05:16（没被重跑）** | ✅ 同 | cancelled `runner=(none)`（重排了一次） |
+| 3 | ✅ 同 | ✅ 同 | ✅ 17:58:59 拿到 runner ⇒ success |
+
+⇒ `rerun-failed-jobs` 把「cancelled（runner 未分配）」算进 failed、**只重跑它**，已成功的 job 不动。
+
+---
+
+## 五、PAT：存哪、怎么配、权限给到多少
+
+**要一个 repo secret，名字固定 `MACOS_RERUN_PAT`**（workflow 里写死这个名字；改了要同步改 YAML + 用例 F1c）。
+
+1. GitHub → 头像 → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**；
+2. **Repository access**：`Only select repositories` ⇒ 选本仓库（`mmclqx/concertoai`）——不要给 All repositories；
+3. **Permissions**（最小集，别的都留 No access）：
+   - **Actions: Read and write**（调 `rerun-failed-jobs` 与读 jobs 都要它）
+   - **Metadata: Read**（细粒度 PAT 的必选）
+   - Contents：不需要（`checkout` 走 `GITHUB_TOKEN`）
+4. 有效期：**建议 90 天**（GitHub 上限有限；过期就换 —— 过期后本 job 会红，见 §六的报错说明）；
+5. 生成后把 token 贴进：仓库 → **Settings → Secrets and variables → Actions → New repository secret**：
+   - Name：`MACOS_RERUN_PAT`
+   - Secret：粘贴 token 值；
+6. 本地没法验证（secret 不回读）——**验证方式**：把下一次真实触发跑一遍，看「CI 容量补跑（macOS）」这个
+   workflow 的 run 是否变成 `success`（或 Step Summary 里出现那张表）。
+
+> 为什么不用 GitHub App / OIDC：本项目 `publish.yml` 用的是 Trusted Publishing，但补跑需要的是
+> 「在 workflow_run 里对**另一个 run** 发 `POST`」——最小可用方案就是 fine-grained PAT。将来若要换 App，
+> 换的是 `MACOS_RERUN_PAT` 这个 secret 的取值，脚本与 YAML 不用动。
+
+---
+
+## 六、失败面（每种都是「可归因」，不静默）
+
+| 现象 | 脚本行为 | 屏幕 / Step Summary |
+|---|---|---|
+| secret 缺失 / 为空 | **exit 1**（fail-closed） | `::error title=CI 容量补跑（macOS）::缺 PAT：… MACOS_RERUN_PAT 为空 …` |
+| PAT 过期 / 权限不足（HTTP 401/403） | exit 1，**不重试** | `::error … 401/403 —— 多半是 secret MACOS_RERUN_PAT 缺失、过期或权限不足（需 Actions=Read and write）` |
+| 读 jobs 401 | exit 1 | 同上（`error` 里带 `401`） |
+| 读不到事件 / 没有 `run_attempt` / 没有 `verify` job | **exit 3**（fail-closed） | `::error … 读数无效：…` |
+| 重跑后 `run_attempt` 未推进 | exit 1（报错文本带「未推进」） | fail-closed，不再重试（不死循环） |
+| `--watch` 超时 | exit 1 | `watch 超时（等了 Ns …）` |
+| 用法错误（`--watch` 没配 `--apply` 等） | **exit 2** | `macos-rerun: …` |
+
+退出码分档：`0` 判定完成 · `1` 动作失败 · `2` 用法错 · `3` 读数无效。
+
+---
+
+## 七、本地怎么复跑（只读，不碰真 run）
+
+```bat
+:: 取一个真 run 的 jobs JSON（一次性脚本，或自己用 gh api 存成文件）
+node .tmp-c63-fetch-jobs.mjs
+
+:: 离线回放（默认只读：只打印判定，不发请求）
+node scripts/macos-rerun.mjs --run-id 50339751584 --run-attempt 1 --jobs-file .tmp-c63-jobs-50339751584-a1.json
+::   run 50339751584（macOS 容量 cancelled）⇒ attempt 1 ⇒ rerun（capacity-cancelled）/ outcome=dry-run
+::   run 50140198849（windows 真红）        ⇒ attempt 1 ⇒ skip（real-failure）
+::   run 50341425568（三平台全绿）           ⇒ attempt 1 ⇒ skip（all-green）
+::   同一条再加 --run-attempt 3（人工 rerun 到 3）⇒ skip（max-attempts）
+
+:: 用例（38 条）+ 变异探针
+npx vitest run tests/scripts/macos-rerun.test.ts
+node .tmp-c63-mutations.mjs
+```
+
+**`--jobs-file` 与 `--apply` 互斥**（exit 2）：回放的是假/旧的 jobs，拿它去 POST 会动真 run。
+
+---
+
+## 八、已知边界（如实记）
+
+1. **只有 `verify` 这一组 job 参与判定**（按名字前缀）。将来 ci.yml 改名 / 新增 job（例如 `lint`）要同步改
+   `VERIFY_JOB_PREFIX` 或用例 D7——否则新 job 的 cancelled 不被视为容量。
+2. **只治 `push → main`**（PR 的 run 仍会偶发 macOS cancelled，人工重跑）。理由：PR 的 run 不能代表 main 的可发布状态。
+3. **上限按 `run_attempt` 计**：人工重跑也会占用上限额度（`run_attempt = 1 + 全部重跑`）——这是刻意的
+   （「含人工一共重跑几次」才是真相），但意味着「人工重跑两次后，自动化不再补跑」。
+4. **不判 `steps` 以外的「半途」证据**（例如 `started_at` 与 `completed_at` 差 15:00）——三件套够用；
+   若有一天 GitHub 的 cancelled 形状变了（例如 `runner_name` 有值），会落进 `not-capacity` ⇒ **不重跑**（保守方向）。
+5. 本 workflow 自己失败（例如 PAT 过期）**不会**自动重跑自己（它不看 `workflow_run` of itself）。
