@@ -10,6 +10,31 @@
 
 > 暂无未发布变更。
 
+## [5.6.2] — 2026-12-18
+
+> **本版无用户可见行为改动**：`src/` 只改 `src/ui/ObservabilityPanel.tsx` 的**头注释**（3 行，删掉过期读数
+> 「性能基准（§6.1）：50 个节点渲染 < 100ms」，改成与现行判据一致的口径）+ `src/version.ts` 的 `VERSION` 常量；
+> 另含 5.6.1 之后同轮的渲染判据测试改动（`tests/ui/observability-panel.test.tsx`，不进包）。
+> 三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` / `LUMEN_LOCALE=en`）
+> **206 文件 / 3046 用例**同数全绿（**2026-12-18 三跑实测**）。
+
+### Changed
+
+- **`src/ui/ObservabilityPanel.tsx` 头注释对齐现行渲染判据（改注释、不改行为）**：
+  原注释写「性能基准（§6.1）：50 个节点渲染 < 100ms（ink-testing-library 渲染测试断言）」——该**绝对毫秒**判据
+  已在 5.6.1 之后的两轮修里下线（先 100 → 250ms、再改成相对比值 `T50 < T5 × 8`，见
+  `tests/ui/observability-panel.test.tsx`），注释成了两头都不对的过期读数。现改为：「渲染健壮性冒烟（§6.1，
+  不是 benchmark）：判据是相对比值 T50 < T5 × 8（5 节点 vs 50 节点交错 3 轮取最小）+ 5000ms 灾难上限，
+  不设绝对毫秒门槛；见 `tests/ui/observability-panel.test.tsx`」。（`src/observable/audit.ts:9` 的
+  「性能基准（§6.1）单条 < 10ms」是另一个模块、仍与测试一致，不在本版改动内。）
+
+- **渲染健壮性冒烟判据改为相对比值（开发侧测试，5.6.1 之后已推、随本版打包口径一并记）**：
+  `tests/ui/observability-panel.test.tsx` 的 50 节点渲染判据从绝对毫秒（原 `< 100ms`，候选 #3 放宽到 250ms）
+  改成 **`T50 < T5 × RENDER_SCALE_BUDGET`（8）**：5 节点与 50 节点**交错**各量 3 次取最小，另留
+  `RENDER_DISASTER_MS`（5000）灾难上限，`minSmall > 0` 防 NaN / Infinity；新增「判据阶梯自证」用例
+  （1.98 倍过 / 17 倍慢仍过 / 7.99 倍过 / 恰好 8 倍红 / 25 倍红）。原因：CI windows-latest 上绝对毫秒两次贴线
+  （115.39 / 128.72 / 135.93 / 140.23ms 对 100ms；252.118ms 对 250ms），**机器整体慢 ⇒ 分子分母一起慢 ⇒ 比值不变**。
+
 ## [5.6.1] — 2026-12-17
 
 > **本版无用户可见产品改动**（`src/` 除 `version.ts` 的 `VERSION` 常量外零改动；

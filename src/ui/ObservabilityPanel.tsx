@@ -6,7 +6,9 @@
  * - 流程树按 TraceSpan 组织：taskId 分组，parentTaskId 缩进为子树；
  * - 面板纯展示（无副作用），数据由 App 传入（默认收起，'o' 键切换）。
  *
- * 性能基准（§6.1）：50 个节点渲染 < 100ms（ink-testing-library 渲染测试断言）。
+ * 渲染健壮性冒烟（§6.1，**不是 benchmark**）：判据是相对比值 T50 < T5 × 8
+ * （5 节点 vs 50 节点交错 3 轮取最小，ink-testing-library 断言）+ 5000ms 灾难上限，
+ * 不设绝对毫秒门槛；见 `tests/ui/observability-panel.test.tsx`。
  */
 
 import { Box, Text } from 'ink';
