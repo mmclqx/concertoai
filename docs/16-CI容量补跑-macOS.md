@@ -232,3 +232,10 @@ node .tmp-c63-mutations.mjs
 - CI run `50372548280`（`bf28bf9`，attempt 1）：ubuntu ✅ 19:33:24→19:35:08 / windows ✅ 19:33:19→19:36:21 / **macOS ✅ 19:38:20→19:41:16**（排队约 5 分钟就拿到 runner `1000000478`，步 8 全绿）⇒ run `completed/success`。
 - 随之 `workflow_run` run `50373978349`（19:41:19Z）：job `rerun` **skipped**（`steps=0`、`runner=(none)`）⇒ **第 5 次「全绿即拦」**。
 - ⇒ **「完整无人自动化端到端」仍未验到**（需要「同一个 CI run 的 macOS 容量 cancelled」这个条件；这次条件未出现，不是失败）。`run_attempt == 1` 那道闸也只在那种场合才会被真正求值。
+
+### 十、补记之二：`b5a697f` 那轮走的是 real-failure 支（2026-12-19 04:00 复核）
+
+- CI run `50374248679`（`b5a697f`，attempt 1）：ubuntu ❌ **failure**（`tests/orchestrator/scheduler.test.ts` 指数退避计时 flake，`expected 19 to be >= 20`）/ windows ✅ / **macOS cancelled**（容量：runner 空、steps 0、等了 15:00）⇒ run `completed/failure`。
+- `workflow_run` run `50376845610`（19:57:55Z）：**`if:` 放行**（`conclusion == failure` + **`run_attempt == 1` 第一次真被求值**）⇒ job `155417978896` 跑完、**success**；日志 `attempt 1 ⇒ skip（real-failure）｜ 真红（verify (ubuntu-latest, 22)=failure）⇒ 不重跑（重跑会掩盖缺陷）`、`outcome=done reruns=0`。
+- ⇒ **「真红永不重跑」的现场证据**，且**它优先于「macOS 也 cancelled」**（同一 run 两条都在，先判 real-failure ⇒ 不重跑 ⇒ CI run 仍 attempt 1）。
+- ⏳ 仍未验：**有 PAT + 无人手点 + 只有容量 cancelled** 那一支（自动发 POST 并 rerun）。
