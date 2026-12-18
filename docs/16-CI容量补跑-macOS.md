@@ -226,3 +226,9 @@ node .tmp-c63-mutations.mjs
 | `50369934953` | 19:18:45Z | CI `50355609221` attempt 3 / **success** | job **skipped** | `conclusion == failure` 不成立 |
 
 ⇒ **`run_attempt == 1` 那条闸仍未端到端验过**（attempt 2 那次 run 被 concurrency 顶掉、没 job ⇒ 闸没被求值；attempt 3 那次是 all-green）。**但它的必要性已有实测支撑**：GitHub 确实为每个 rerun attempt 各发一次 `workflow_run`（本轮 2 次）⇒ **这道闸不能删**。
+
+### 十、补记：push `bf28bf9` 那次 macOS 拿到 runner（2026-12-19 03:41 复核）
+
+- CI run `50372548280`（`bf28bf9`，attempt 1）：ubuntu ✅ 19:33:24→19:35:08 / windows ✅ 19:33:19→19:36:21 / **macOS ✅ 19:38:20→19:41:16**（排队约 5 分钟就拿到 runner `1000000478`，步 8 全绿）⇒ run `completed/success`。
+- 随之 `workflow_run` run `50373978349`（19:41:19Z）：job `rerun` **skipped**（`steps=0`、`runner=(none)`）⇒ **第 5 次「全绿即拦」**。
+- ⇒ **「完整无人自动化端到端」仍未验到**（需要「同一个 CI run 的 macOS 容量 cancelled」这个条件；这次条件未出现，不是失败）。`run_attempt == 1` 那道闸也只在那种场合才会被真正求值。
