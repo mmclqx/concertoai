@@ -202,4 +202,27 @@ node .tmp-c63-mutations.mjs
 - 随之 `workflow_run` run **`50358419090`** 被创建、`if:` 放行、跑到 step 4 时 **`MACOS_RERUN_PAT` 为空** ⇒
   `::error … 缺 PAT …` + `exit 1`（**§六 那条 fail-closed 实测生效**；当时 secret 尚未配置）。
 - 到此实测过的段：`workflow_run` 触发（3 次）、`if:` 在「全绿」时 skip（2 次）、`if:` 在「failure + `run_attempt==1`」放行 + 缺 PAT fail-closed（1 次）。
-- **唯一未验**：`--apply` 真发 `POST …/rerun-failed-jobs` + `--watch` 到 attempt 2 出结论（等 secret 配置后的下一次真触发）。
+- **唯一未验**：`--apply` 真发 `POST …/rerun-failed-jobs` + `--watch` 到 attempt 2 出结论（等 secret 配置后的下一次真触发）。（这条已在 §十 验过）
+
+
+---
+
+## 十、重跑验证读数（2026-12-19 03:20 复核）—— `--apply` 真发 POST 已通
+
+- **怎么触发**：用户指示本机 `gh run rerun 50358419090 --failed`（驱动 run attempt 1 → 2）。**人手点重跑**，不是 GitHub 再发 `workflow_run`。
+- **驱动 run `50358419090`**：attempt 2 的 job `155382085679` `rerun` **success**（19:00:24Z→19:18:48Z，step 4 `success`）⇒ run `conclusion=success`。
+- **CI run `50355609221`（`bc6e0a2`）**：`run_attempt` **1 → 2 → 3**；attempt 2 的 macOS 19:00:31Z 重新排队（19:15:32Z 又 `cancelled`，runner 空 / steps 0），**ubuntu / windows 的 `started_at` 仍是 attempt 1 的 18:00:3x**（⇒ `rerun-failed-jobs` 只重跑 failed 那一个 job，真机证据）；attempt 3 macOS 19:15:47Z→19:18:42Z **success** ⇒ run 结论 **success**。
+- 脚本日志三行：`attempt 1 ⇒ rerun（capacity-cancelled）` / `attempt 2 ⇒ rerun（capacity-cancelled）` / `attempt 3 ⇒ skip（all-green）`，末行 `outcome=done reruns=2（上限 2）`；`env:` 段 `MACOS_RERUN_PAT: ***`（掩码 ⇒ secret 真读到了）。
+- **§九 那条「唯一未验」到这里已验完**。仍**未取证**的一格：「Step Summary 出现表格」——GitHub 的 run/job 页面对 PAT 只回 logged-out 页、API 无 summary 字段（`check-runs/{job}` 的 `output.summary` 为 `null`）。间接证据：日志里没有 `写 summary 失败`（只在 `appendFileSync` 抛错时打）+ 本地用真 jobs JSON 复现的输出与日志逐字一致。**要看那一格得在网页上扫一眼。**
+
+### 新答案：重跑之后 GitHub 还会再发 `workflow_run`
+
+会（此前 §四 写的是「未定行为」）。本轮多出 3 个 `workflow_run` run：
+
+| run | 创建时间 | 被谁触发 | 结论 | 读法 |
+|---|---|---|---|---|
+| `50366299791` | 18:58:53Z | CI push run `50365695217`（`ccb4bfc`）全绿 | job **skipped** | 第 4 次「全绿即拦」 |
+| `50369358781` | 19:15:35Z | CI `50355609221` attempt 2 / **failure** | run **cancelled**，`jobs` 空 | 与在跑的 driver 同 `concurrency` 组（`macos-rerun-50355609221`，CI run id 各 attempt 不变）⇒ 它 pending 时被后来者顶掉，**不是判据出错** |
+| `50369934953` | 19:18:45Z | CI `50355609221` attempt 3 / **success** | job **skipped** | `conclusion == failure` 不成立 |
+
+⇒ **`run_attempt == 1` 那条闸仍未端到端验过**（attempt 2 那次 run 被 concurrency 顶掉、没 job ⇒ 闸没被求值；attempt 3 那次是 all-green）。**但它的必要性已有实测支撑**：GitHub 确实为每个 rerun attempt 各发一次 `workflow_run`（本轮 2 次）⇒ **这道闸不能删**。
