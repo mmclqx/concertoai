@@ -192,3 +192,14 @@ node .tmp-c63-mutations.mjs
 4. **不判 `steps` 以外的「半途」证据**（例如 `started_at` 与 `completed_at` 差 15:00）——三件套够用；
    若有一天 GitHub 的 cancelled 形状变了（例如 `runner_name` 有值），会落进 `not-capacity` ⇒ **不重跑**（保守方向）。
 5. 本 workflow 自己失败（例如 PAT 过期）**不会**自动重跑自己（它不看 `workflow_run` of itself）。
+
+
+---
+
+## 九、第一次真触发读数（2026-12-19 02:52 复核）
+
+- CI run `50355609221`（`bc6e0a2`）：ubuntu ✅ / windows ✅ / **macOS `cancelled`（attempt 1，`runner=(none)`、`steps 0`）**。
+- 随之 `workflow_run` run **`50358419090`** 被创建、`if:` 放行、跑到 step 4 时 **`MACOS_RERUN_PAT` 为空** ⇒
+  `::error … 缺 PAT …` + `exit 1`（**§六 那条 fail-closed 实测生效**；当时 secret 尚未配置）。
+- 到此实测过的段：`workflow_run` 触发（3 次）、`if:` 在「全绿」时 skip（2 次）、`if:` 在「failure + `run_attempt==1`」放行 + 缺 PAT fail-closed（1 次）。
+- **唯一未验**：`--apply` 真发 `POST …/rerun-failed-jobs` + `--watch` 到 attempt 2 出结论（等 secret 配置后的下一次真触发）。
