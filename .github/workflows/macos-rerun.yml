@@ -54,9 +54,45 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+      # CI 候选 #9：内联 git 重试（同 ci.yml）。这里取的是 head_sha（不是 ref）——
+      # 裸 sha 也能 `git fetch origin <sha>`（本机实测：12c3814… 可 fetch，见执行日志 §十五）。
+      - name: Checkout（git 重试 5 次，退避 10/20/30/40s）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKOUT_REF: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -u
+          # 凭据提示会挂住（404 / 401 时 git 等 Username）⇒ 三处一起关，失败就快速返回：
+          # ① GIT_TERMINAL_PROMPT=0：关终端提示；② unset GIT_ASKPASS：关外部 askpass
+          #    （本机实测：VS Code 的 askpass.sh 会弹窗挂住 15s+）；③ -c credential.helper=：
+          #    清掉系统级 credential.helper（本机实测 system gitconfig 有 manager ⇒ GCM 弹窗挂住；
+          #    注意 GIT_CONFIG_* 环境变量注入「置空」不生效 —— 必须命令行 -c）。
+          export GIT_TERMINAL_PROMPT=0
+          unset GIT_ASKPASS
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then
+            git config --global --add safe.directory "$GITHUB_WORKSPACE" 2>/dev/null || true
+          fi
+          if [ -n "${GH_TOKEN:-}" ]; then
+            auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            export GIT_CONFIG_COUNT=1
+            export GIT_CONFIG_KEY_0=http.extraheader
+            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}"
+          fi
+          origin_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          for i in 1 2 3 4 5; do
+            rm -rf .git
+            git init -q .
+            git remote add origin "$origin_url"
+            if git -c credential.helper= fetch --no-tags --depth=1 origin "${CHECKOUT_REF}" && git checkout -q --detach FETCH_HEAD; then
+              echo "checkout OK（第 ${i} 次尝试）ref=${CHECKOUT_REF}"
+              exit 0
+            fi
+            echo "checkout 第 ${i} 次尝试失败" >&2
+            if [ "$i" -lt 5 ]; then sleep $((10 * i)); fi
+          done
+          echo "checkout 5 次尝试全失败" >&2
+          exit 1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
