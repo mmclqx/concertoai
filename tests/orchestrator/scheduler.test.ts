@@ -309,6 +309,33 @@ describe('失败与级联跳过', () => {
 
 // ── 调度：重试 ────────────────────────────────────────────────
 
+/**
+ * 指数退避用例的计时阈值余量（CI 候选 #8，2026-12-19）。
+ *
+ * 原来断言 `expect(gap2).toBeGreaterThanOrEqual(20)`：**阈值 = 标称值、零余量**
+ * （`retryBaseDelayMs: 10` ⇒ 第 2 次重试 `sleep(20)`），而 `gap2` 是 `Date.now()` 量出来的 ——
+ * `Date.now()` 与定时器有 ~1ms 相位差，CI run `50374248679`（ubuntu，2026-12-18 19:44:47Z）
+ * 实测 `AssertionError: expected 19 to be greater than or equal to 20` ⇒ 整轮 red、verify 白跑。
+ *
+ * 现在阈值取**标称值的 60%**（`BACKOFF_ASSERT_RATIO`），把计时噪声的余量留出来；
+ * 同时把用例的退避基数 `10 → 30ms`（标称 30 / 60，下限 18 / 36）—— **不定不行**：
+ *   - Windows 定时器粒度 ~15.6ms：基 10 时 `sleep(10) ≈ 15.6`、`sleep(20) ≈ 31.2`。
+ *     退避退化成常量（`2 ** (attempts - 1)` → 1）⇒ gap1 ≈ gap2 ≈ 15.6 ≥ 12（0.6 × 20 下限）
+ *     ⇒ **否证面在 Windows 上 12/12 实测放过**（本机采样 `.tmp-c67-sample.mjs 10`）。
+ *   - 基 30 时：正常读数 30–42 / 61–64，常量退避读数 31–32 / 31–32
+ *     ⇒ `exceedsBackoffFloor(gap2, 60)` = `31 ≥ 36` = false ⇒ **12/12 实测判红**（`.tmp-c67-sample.mjs 30`）。
+ * 两条否定面由「判据阶梯自证」用例钉住（配变异探针 M1 / M2 验证有牙，见执行日志 §十四）：
+ *   - 退避退化成常量（`src/orchestrator/scheduler.ts:427` 的 `2 ** (attempts - 1)` → 1）
+ *     ⇒ gap2 ≈ 31 < 36 ⇒ `exceedsBackoffFloor(gap2, 60)` = false ⇒ 该条必红；
+ *   - 完全不退避（delay = 0）⇒ gap1 ≈ 0 < 18 ⇒ false ⇒ 必红。
+ */
+const BACKOFF_ASSERT_RATIO = 0.6;
+
+/** 指数退避的「读到的毫秒数够不够长」判据：不低于 `nominalMs × BACKOFF_ASSERT_RATIO`。 */
+function exceedsBackoffFloor(measuredMs: number, nominalMs: number): boolean {
+  return measuredMs >= nominalMs * BACKOFF_ASSERT_RATIO;
+}
+
 describe('重试（最多 2 次，指数退避）', () => {
   it('失败 1 次后成功（重试恢复）', async () => {
     expect(DEFAULT_MAX_RETRIES).toBe(2);
@@ -354,15 +381,32 @@ describe('重试（最多 2 次，指数退避）', () => {
         return { ok: false, error: 'x' };
       }),
     ];
-    // 基数 10ms：第 1 次重试等 10ms，第 2 次等 20ms（通过时间差验证趋势）
-    const scheduler = new TaskScheduler({ retryBaseDelayMs: 10 });
+    // 基数 30ms：第 1 次重试等 30ms，第 2 次等 60ms（通过时间差验证趋势）
+    // 为什么是 30 不是 10：见上方 BACKOFF_ASSERT_RATIO 注释（Windows 定时器粒度 15.6ms
+    // ⇒ 基 10 时常量退避的 gap2≈15.6 也能过 12ms 下限，否证面失效）
+    const scheduler = new TaskScheduler({ retryBaseDelayMs: 30 });
     await scheduler.schedule(tasks);
     expect(calls).toBe(3);
     expect(timestamps).toHaveLength(3);
     const gap1 = (timestamps[1] ?? 0) - (timestamps[0] ?? 0);
     const gap2 = (timestamps[2] ?? 0) - (timestamps[1] ?? 0);
-    expect(gap1).toBeGreaterThanOrEqual(10);
-    expect(gap2).toBeGreaterThanOrEqual(20);
+    // 标称值 30 / 60；阈值留出计时噪声余量（见 BACKOFF_ASSERT_RATIO）—— 不许钉回标称值
+    expect(exceedsBackoffFloor(gap1, 30)).toBe(true);
+    expect(exceedsBackoffFloor(gap2, 60)).toBe(true);
+  });
+
+  it('判据阶梯自证：19/20 放行（CI 实测读数）、35/60 判红（常量退避的 31/60 也判红）', () => {
+    // ① 真实读数：CI run 50374248679 ubuntu ⇒ gap2 = 19（标称 20）—— 旧阈值 `>= 20` 判红
+    expect(exceedsBackoffFloor(19, 20)).toBe(true);
+    // ② 阈值边界：60 × 0.6 = 36 ⇒ 36 放行、35 判红
+    expect(exceedsBackoffFloor(36, 60)).toBe(true);
+    expect(exceedsBackoffFloor(35, 60)).toBe(false);
+    // ③ 否定面：退避退化成常量（`2 ** (attempts - 1)` → 1）——
+    //    Windows 实测读数 31–32（基 30）、Linux 标称 30 ⇒ 都 < 36 ⇒ 必须判红
+    expect(exceedsBackoffFloor(32, 60)).toBe(false);
+    expect(exceedsBackoffFloor(30, 60)).toBe(false);
+    // ④ 否定面：完全不退避（delay = 0 ⇒ gap1 ≈ 0）必须判红
+    expect(exceedsBackoffFloor(0, 30)).toBe(false);
   });
 });
 
