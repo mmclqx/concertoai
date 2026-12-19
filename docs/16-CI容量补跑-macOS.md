@@ -239,3 +239,17 @@ node .tmp-c63-mutations.mjs
 - `workflow_run` run `50376845610`（19:57:55Z）：**`if:` 放行**（`conclusion == failure` + **`run_attempt == 1` 第一次真被求值**）⇒ job `155417978896` 跑完、**success**；日志 `attempt 1 ⇒ skip（real-failure）｜ 真红（verify (ubuntu-latest, 22)=failure）⇒ 不重跑（重跑会掩盖缺陷）`、`outcome=done reruns=0`。
 - ⇒ **「真红永不重跑」的现场证据**，且**它优先于「macOS 也 cancelled」**（同一 run 两条都在，先判 real-failure ⇒ 不重跑 ⇒ CI run 仍 attempt 1）。
 - ⏳ 仍未验：**有 PAT + 无人手点 + 只有容量 cancelled** 那一支（自动发 POST 并 rerun）。
+
+### 十、补记之三：`785d1e8` / `12c3814` 那两轮（2026-12-19 09:40–09:50 复核，匿名 REST API）
+
+> 本机 `gh` 未登录 ⇒ 走 `api.github.com`（仓库公开）；**job 日志 API 匿名 403**（`Must have admin rights to Repository.`）⇒ 这两轮的「step 4 日志原文」取不到，判读只能靠 jobs/run JSON + check-run annotations。
+
+| 事件 | run | 结论 | 读法 |
+|---|---|---|---|
+| CI（`785d1e8`） | `50377307002` | **success** | 三平台全绿（macOS 排队 ~5 分钟、runner `1000000488`） |
+| `workflow_run` | `50378623562` | job `155424657426` **skipped** | **第 6 次「全绿即拦」**（`conclusion == failure` 不成立） |
+| CI（`12c3814`） | `50378530372` | **failure** | ubuntu / windows 的 **`actions/checkout@v4` 失败**、`verify` 根本没跑；macOS success ⇒ 见下 |
+| `workflow_run` | `50378941493` | job `155425799309` **success**（step 4 = 1 秒） | **real-failure 支第 2 次**：CI run 仍 **attempt 1**（没被重跑 ⇒ 判据走的是「真红不重跑」，`failure` 优先于同 run 的其它形态） |
+
+- **`12c3814` 那轮不是 macOS 容量**：ubuntu `155424217644` 的 annotation 是 `The process '/usr/bin/git' failed with exit code 128` + 3 次 `unable to access 'https://github.com/mmclqx/concertoai/': Failed to connect to github.com port 443 after 38 / 42 / 45 ms`（windows `155424217138` 同形，`2313 / 2312 / 2295 ms`）；**step 3/4/5 全 skipped**。⇒ GitHub 侧网络、`verify` 没跑。已另登记 **TASKS.md CI 候选 #9**（⏳ 待裁决）。
+- ⇒ 「有 PAT + 无人手点 + **只有**容量 cancelled」那一支**仍然未验**（这两轮一次是全绿、一次是 real-failure）——条件仍未出现，不是失败。
