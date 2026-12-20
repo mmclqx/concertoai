@@ -249,12 +249,29 @@ describe('T9.3c：展示态节流 / 决议不节流', () => {
     const collapsed = app.lastFrame() ?? '';
     expect(collapsed).toContain('[y] 批准');
 
+    const framesBefore = app.frames.length;
     for (let i = 0; i < 10; i += 1) {
       app.stdin.write('v');
     }
-    await sleep(250);
-    // 10 次连按 → 偶数次回到收起态（节流丢弃中间态，但最后一次意图必须落地）
-    expect(app.lastFrame()).toContain('[v] 完整 diff');
+    // 10 次连按 → 偶数次回到收起态（节流丢弃中间态，但最后一次意图必须落地）。
+    // CI 候选 #10（2026-12-20）：原来这里是固定 `sleep(250)`——CI windows 实测事件循环迟滞时，
+    // 80ms 节流的尾沿 flush 没赶上 250ms ⇒ 帧仍停在展开态（`[v] 收起 diff`）⇒ 断言红
+    //（run 50513592068；同一文件三次 run 1 红 2 绿）。改成 waitFor 等「状态真的落地」（不假设
+    // runner 的迟滞上界），但要**两步**，缺一步就是空转：
+    //   ① 先等「展开态帧」出现 —— 第 1 次按键的 leading apply 落地（证明 10 次按键真被处理过）。
+    //      不能省：按键与断言在同一个 tick 里，此刻的帧还是按键前那一帧（收起态）⇒ 只写一条
+    //      「等它变成收起态」会在第一次检查就通过 = 空转（变异探针 M1「flush 不 apply」实测：
+    //      那种写法照样绿）。
+    //   ② 再等最后一帧回到收起态 —— 尾沿 flush 把最后一次意图（偶数次 = 收起）落地。
+    await waitFor(() => {
+      const sawExpanded = app.frames
+        .slice(framesBefore)
+        .some((f) => (f ?? '').includes('[v] 收起 diff'));
+      expect(sawExpanded).toBe(true);
+    }, 1_500);
+    await waitFor(() => {
+      expect(app.lastFrame()).toContain('[v] 完整 diff');
+    }, 1_500);
 
     // 关键：连按之后审批决议依然可用
     app.stdin.write('y');
