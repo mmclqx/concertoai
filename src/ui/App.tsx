@@ -2103,7 +2103,10 @@ export function App({
       } else {
         // v5.3 N4 出口 ③：**先写交接单再退出**（同步写，见 handoff.ts 头注释）
         writeHandoffOnExit();
-        exit();
+        // v5.8 M1（闸门 A · 点 2）：空闲态 Ctrl+C 退出码 **130**（与下面 SIGINT 兜底同值）。
+        // 原来走 Ink 的 `exit()` ⇒ 退出码 0 ⇒ `concertoai chat && …` 把 Ctrl+C 当成功。
+        // ⚠️ 只改 Ctrl+C 这一支：下面的 `key.escape` 空闲退出仍是 `exit()`（退出码 0，裁决未动它）。
+        process.exit(130);
       }
       return;
     }

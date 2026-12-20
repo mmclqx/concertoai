@@ -256,26 +256,47 @@ describe('源码护栏：四个出口都接了收尾函数（TUI 按键路径无
     }
   });
 
-  it('`App.tsx`：两处 `exit()` 之前都调了 `writeHandoffOnExit()`，并装了 SIGINT 兜底', () => {
+  it('`App.tsx`：三处退出（Ctrl+C 130 / Esc 0 / SIGINT 130）之前都调了 `writeHandoffOnExit()`', () => {
     const src = readFileSync(APP_SRC, 'utf8');
     // 正例自证：这些标识符确实存在（否则下面的「位置关系」断言毫无意义）
     for (const needle of ['writeHandoffOnExit', "process.on('SIGINT'", 'exit()']) {
       expect(src.includes(needle), `正例自证：App.tsx 应含 ${needle}`).toBe(true);
     }
-    // 每一处 `exit()` 的**前 300 字符**内必须出现写交接单的调用
-    let from = 0;
-    let count = 0;
-    for (;;) {
-      const at = src.indexOf('exit();', from);
-      if (at === -1) {
-        break;
+    /**
+     * v5.8 M1（闸门 A · 点 2，2026-12-21）：空闲态 Ctrl+C 从 `exit()`（退出码 0）改成
+     * `process.exit(130)`（与 SIGINT 兜底同值）⇒ **退出形态多了一种**，护栏要同时认这两种。
+     * 只认 `exit();` 会把「Ctrl+C 那支改了」误报成「少了一处退出」（本用例上一版就是这样红的）。
+     * 判据不变：**每一处退出形态的前 300 字符内必须有 `writeHandoffOnExit()`**；
+     * 计数由 ≥2 升到 **= 3**（Ctrl+C 130 / Esc `exit()` / SIGINT 130）。
+     * ⚠️ 只看**代码行**（`^\s*(?:process\.)?exit\(`）—— 注释里也写着 `exit()` 字样，不许把注释算成退出点。
+     */
+    const exitLines: { lineNo: number; at: number; text: string }[] = [];
+    let offset = 0;
+    for (const [i, line] of src.split('\n').entries()) {
+      if (/^\s*(?:process\.)?exit\(/.test(line)) {
+        exitLines.push({ lineNo: i + 1, at: offset + line.indexOf('exit('), text: line.trim() });
       }
-      count += 1;
-      const before = src.slice(Math.max(0, at - 300), at);
-      expect(before, `${at} 处的 exit() 之前应先写交接单`).toContain('writeHandoffOnExit()');
-      from = at + 1;
+      offset += line.length + 1;
     }
-    expect(count, 'App.tsx 应有两处 exit()（Ctrl+C 与 Esc）').toBeGreaterThanOrEqual(2);
+    expect(
+      exitLines.length,
+      `App.tsx 应有三处退出形态（Ctrl+C 130 / Esc 0 / SIGINT 130），实测 ${exitLines.length}`,
+    ).toBe(3);
+    // 三处逐一钉住：130 必须出现 2 次（Ctrl+C + SIGINT），裸 `exit()` 1 次（Esc）
+    expect(
+      exitLines.filter((e) => e.text.includes('130')).length,
+      'process.exit(130) 应有 2 处',
+    ).toBe(2);
+    expect(
+      exitLines.filter((e) => e.text === 'exit();').length,
+      '裸 exit(); 应只剩 1 处（Esc）',
+    ).toBe(1);
+    for (const e of exitLines) {
+      const before = src.slice(Math.max(0, e.at - 300), e.at);
+      expect(before, `第 ${e.lineNo} 行（${e.text}）之前应先写交接单`).toContain(
+        'writeHandoffOnExit()',
+      );
+    }
   });
 
   it('`run.ts`：跑完写交接单 + 打印**完整路径**（落点 B 用户不易发现，只写不报等于没写）', () => {

@@ -216,7 +216,14 @@ export async function runChat(options: RunChatOptions): Promise<void> {
     sessionId = options.resume;
     console.log(fmt(t().session.resumed, { id: options.resume, count: history.length }));
   } else if (options.resume === true) {
-    sessionId = await pickSession(store);
+    const picked = await pickSession(store);
+    if (picked === null) {
+      // v5.8 M1（任务书 §0.1-8 取消路径体面化）：取消 = 用户正常选择 ⇒ 一行可读 + 退出码 0，
+      // 不甩 Node 堆栈（原先 reject 逃成未捕获拒绝，退出码 1）。
+      console.log(t().session.pickCancelled);
+      process.exit(0);
+    }
+    sessionId = picked;
     const { messages } = await store.read(sessionId);
     history = messages;
     console.log(fmt(t().session.resumed, { id: sessionId, count: messages.length }));
@@ -283,6 +290,12 @@ export async function runChat(options: RunChatOptions): Promise<void> {
       fallbackNote={fallbackNote}
       maxTurns={resolved.maxTurns}
     />,
+    // v5.8 M1（闸门 A · 点 1，2026-12-21）：关掉 Ink 的 `exitOnCtrlC`。
+    // 默认 true ⇒ Ink 的 `App.js:151` 在 `emit('input')` 之前把 `\x03` 截走并 unmount，
+    // `App.tsx` 里那几处 Ctrl+C 分支（拒绝审批 / 中止流式 / 写交接单退出）全是死代码。
+    // ⚠️ `ink-testing-library` 是硬编码关掉的（与生产默认相反）⇒ 单测绿不能当生产可达；
+    //    护栏见 `tests/scripts/chat-ctrl-c-wiring.test.ts`。
+    { exitOnCtrlC: false },
   );
 
   // 性能优化：首帧渲染完成后后台预加载 tokenizer（WASM ~100ms），
@@ -364,14 +377,20 @@ async function readSessionOrExit(store: SessionStore, id: string): Promise<ChatM
   }
 }
 
-/** 交互选择历史会话：渲染 SessionPicker，Enter 选定 / Esc 取消。 */
-async function pickSession(store: SessionStore): Promise<string> {
+/**
+ * 交互选择历史会话：渲染 SessionPicker，Enter 选定 / Esc 或 Ctrl+C 取消。
+ *
+ * 取消返回 `null`（**不再抛异常**）：v5.8 M1 真 PTY 实测，原先 `reject(new Error('已取消会话选择'))`
+ * 会逃成未捕获 Promise 拒绝 ⇒ 屏上甩一段 Node 堆栈（`chat` 子命令的 action 没包 `safeAction`）、
+ * 退出码 1。取消是用户的正常选择，不是失败 ⇒ 调用方打印一行提示后 `process.exit(0)`。
+ */
+async function pickSession(store: SessionStore): Promise<string | null> {
   const sessions = await store.list();
   if (sessions.length === 0) {
     console.error(t().session.empty);
     process.exit(1);
   }
-  return new Promise<string>((resolve, reject) => {
+  return new Promise<string | null>((resolve) => {
     const { unmount } = render(
       <SessionPicker
         sessions={sessions}
@@ -381,9 +400,13 @@ async function pickSession(store: SessionStore): Promise<string> {
         }}
         onCancel={() => {
           unmount();
-          reject(new Error('已取消会话选择'));
+          resolve(null);
         }}
       />,
+      // v5.8 M1（闸门 A · 点 1）：第二处 render 同样要关 `exitOnCtrlC` ——
+      // 否则会话选择器里的 Ctrl+C 仍走 Ink 的 handleExit（unmount 不 process.exit ⇒ 退出码 0、
+      // `onCancel` 不调、promise 永不 settle）。两处都关，见护栏 `chat-ctrl-c-wiring.test.ts`。
+      { exitOnCtrlC: false },
     );
   });
 }

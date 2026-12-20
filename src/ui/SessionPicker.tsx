@@ -21,11 +21,18 @@ export interface SessionPickerProps {
   onCancel: () => void;
 }
 
-/** 历史会话选择器：↑/↓ 移动高亮，Enter 选定，Esc 取消。 */
+/** 历史会话选择器：↑/↓ 移动高亮，Enter 选定，Esc / Ctrl+C 取消。 */
 export function SessionPicker({ sessions, onSelect, onCancel }: SessionPickerProps) {
   const [index, setIndex] = useState(0);
 
-  useInput((_input, key) => {
+  useInput((input, key) => {
+    // v5.8 M1（闸门 A · 点 3）：Ctrl+C = **取消**（与 Esc 同义）——此前 `_input` 不判字符，
+    // Ctrl+C 落到「无反应」；若 `chat.tsx` 的 render 没关 `exitOnCtrlC`，更坏（Ink 直接 unmount
+    // ⇒ `onCancel` 不调、`pickSession` 的 promise 永不 settle）。
+    if (input === 'c' && key.ctrl) {
+      onCancel();
+      return;
+    }
     if (key.upArrow) {
       setIndex((i) => Math.max(0, i - 1));
     } else if (key.downArrow) {

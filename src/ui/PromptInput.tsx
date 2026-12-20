@@ -76,6 +76,12 @@ export function PromptInput({ value, onChange, onSubmit, placeholder, active }: 
     if (!active) {
       return;
     }
+    // v5.8 M1（闸门 A · 点 1 连带）：`chat.tsx` 两处 render 关掉 `exitOnCtrlC` 之后，
+    // Ctrl+C 会以 `input = 'c'` + `key.ctrl = true` 送到这里 —— 不拦就会被当普通字符塞进输入框。
+    // 输入框**不消费**任何 Ctrl 组合键（其余按键语义照旧）。
+    if (key.ctrl) {
+      return;
+    }
     if (key.return && !key.shift) {
       onSubmit(value);
       if (value.trim() !== '') {

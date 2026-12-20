@@ -610,7 +610,8 @@ export const en = {
     listTitle: 'Historical sessions (newest first)',
     empty: 'No sessions yet',
     saved: 'Session saved: {id}',
-    pickerHint: '↑/↓ to select, Enter to confirm, Esc to cancel',
+    pickerHint: '↑/↓ to select, Enter to confirm, Esc / Ctrl+C to cancel',
+    pickCancelled: 'Session selection cancelled (no session was resumed)',
     noUserMessage: '(no user message)',
     // v5.2 edge path: `chat -r <id>` must speak plainly instead of dumping a Node stack trace.
     resumeInvalid: 'Invalid session id: {id} (only letters, digits, underscore, dot and dash)',

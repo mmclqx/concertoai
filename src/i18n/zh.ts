@@ -578,7 +578,9 @@ export const zh = {
     listTitle: '历史会话（最新在前）',
     empty: '暂无历史会话',
     saved: '会话已保存: {id}',
-    pickerHint: '↑/↓ 选择，Enter 确认，Esc 取消',
+    pickerHint: '↑/↓ 选择，Enter 确认，Esc / Ctrl+C 取消',
+    // v5.8 M1：选择器里取消（Esc / Ctrl+C）—— 取消是正常选择，不是失败（退出码 0，不甩堆栈）
+    pickCancelled: '已取消会话选择（未恢复任何会话）',
     noUserMessage: '（无用户消息）',
     // v5.2 边缘路径：`chat -r <id>` 读不到会话时**说人话**（此前直接甩 Node 堆栈）。
     // 三种失败分开说——把「读失败的所有原因」压成一句「没有这个会话」，就是 doctor N1 的同款错误。
