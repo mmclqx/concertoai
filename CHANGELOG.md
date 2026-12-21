@@ -8,7 +8,15 @@
 
 ## [Unreleased]
 
-> 暂无未发布变更。
+### Changed
+
+- **Ctrl+C 的语义分三层（v5.8 M1，闸门 A 全选 A；改码 `58bf613` + 护栏与否定面 `76fc6b1`）**：
+  - **审批框里按 Ctrl+C ⇒ 拒绝该操作（fail-closed），不再退出整个会话**。此前真机是「直接退出整个会话」：Ink 默认 `exitOnCtrlC: true` 会在 `emit('input')` **之前**把 `\x03` 截走 ⇒ `App.tsx` 的审批分支在真机上全是死代码；
+  - **流式中按 Ctrl+C ⇒ 中断生成并保留已生成内容**（此前真机 = 直接退出、未走 abort）。连带修 `DeepSeekClient`：abort 监听原先在**拿到响应头**时就被摘除 ⇒ 流式半途按 Ctrl+C 打断不了 `reader.read()`（真 PTY 场景 B 实测过「按了 10s 屏上仍是思索中」）；
+  - **空闲时按 Ctrl+C ⇒ 写交接单后退出，退出码 130**（此前是 0）；
+  - **会话选择器（`chat -r` / `chat --resume`）里按 Ctrl+C ⇒ 取消**（与 Esc 同义）；取消路径不再甩 Node 堆栈（此前 = 未捕获拒绝 + 退出码 1），改为一行可读 + 退出码 0；
+  - **`Esc` 空闲退出未动**（仍退出码 0，裁决只点了 Ctrl+C）。
+  - 开发侧护栏：`tests/scripts/chat-ctrl-c-wiring.test.ts`（源码护栏 W1–W4，钉住「生产两处 `render()` 真的传了 `exitOnCtrlC: false`」——`ink-testing-library` 硬编码 `exitOnCtrlC: false` 与生产默认相反，单测绿不能当生产可达）+ `tests/ui/{app,prompt-input,session-picker}.test.tsx` 的否定面 + `tests/model/client.test.ts` 的「挂住的流」用例。真 PTY 三场景读数见 `docs/execution-log-20261219-0140.md` §二十二。
 
 ## [5.6.3] — 2026-12-19
 
