@@ -1218,6 +1218,94 @@ export const zh = {
     advanced: '高级',
     advancedHint: '  以上命令均可用 concertoai <命令> --help 查看详细用法',
   },
+  /**
+   * 风险规则文案（v5.8 M3 T3.2：从 `src/core/risk-rules.ts` 迁入，zh 侧**逐字照抄**原文）。
+   *
+   * 键 = 规则 id（与 `RISK_RULES` 的 `id` 一一对应）；每条 3 个字段：
+   * `nature`（改动性质）/ `why`（风险点）/ `suggestion`（建议关注）。
+   *
+   * ⚠️ **`category` 不在这里**（闸门 B = B1）：它进 `reflections.jsonl` 的 `categories`
+   * （盘上契约），随 locale 漂会让同一份复盘记录混两种语言。
+   *
+   * ⚠️ 措辞红线（同 `approval` 组）：medium 规则的描述**不得出现「危险」二字**。
+   */
+  riskRules: {
+    'dangerous-delete': {
+      nature: '删除文件或递归删除',
+      why: '新增了删除文件/目录的操作，误删后无法恢复',
+      suggestion: '确认删除路径是变量还是写死、有没有前置校验',
+    },
+    'destructive-write': {
+      nature: '覆盖写入文件/表',
+      why: '覆盖写会丢失原内容，且不经确认不可逆',
+      suggestion: '确认目标文件是否允许被整体覆盖（还是应追加/局部修改）',
+    },
+    'db-mutation': {
+      nature: '写入/修改数据库',
+      why: '数据库写操作可能影响真实数据，且难以回滚',
+      suggestion: '确认是否有 WHERE 条件、是否在事务内、是否需要备份',
+    },
+    'state-deletion': {
+      nature: '删除或清空状态',
+      why: '删除/清空状态可能导致用户数据或运行时上下文丢失',
+      suggestion: '确认删除后是否有恢复路径、是否影响已持久化的数据',
+    },
+    'auth-change': {
+      nature: '改动鉴权或权限逻辑',
+      why: '鉴权/权限逻辑一旦放宽，等于把受保护能力开放出去',
+      suggestion: '确认判断方向没有取反（`允许` vs `拒绝`）、失败路径仍是拒绝',
+    },
+    'secret-hardcode': {
+      nature: '引入密钥或凭据',
+      why: '硬编码密钥会进版本库与日志，泄露后需全量轮换',
+      suggestion: '确认密钥是否应从环境变量/密钥管理读取',
+    },
+    'network-timeout': {
+      nature: '改动网络请求或超时',
+      why: '超时/重试参数变化会改变失败时的行为（过久卡住、过短误判）',
+      suggestion: '确认超时值变化方向与失败重试次数是否与预期一致',
+    },
+    'silent-catch': {
+      nature: '吞掉异常不处理',
+      why: '空 catch 会把错误吞掉，故障现场消失、排查成本转移到线上',
+      suggestion: '确认这里是否应该至少记录日志或向上抛出',
+    },
+    'error-branch-removal': {
+      nature: '删除错误处理分支',
+      why: '删掉错误分支后，异常将不再被处理（可能静默失败或崩溃）',
+      suggestion: '确认这条错误处理是被移到别处，还是真的不需要了',
+    },
+    concurrency: {
+      nature: '改动并发或锁',
+      why: '并发/锁相关改动容易引入竞态或死锁，且问题复现不稳定',
+      suggestion: '确认加锁范围是否覆盖全部共享状态访问、有无死锁顺序反转',
+    },
+    'config-env': {
+      nature: '改动配置或环境变量',
+      why: '新增环境变量依赖，未配置时可能取到 undefined 而走异常分支',
+      suggestion: '确认该 env 有默认值或缺失时给出可读报错',
+    },
+    'fs-boundary': {
+      nature: '涉及路径拼接/越界写',
+      why: '用户/模型可控路径拼接可能越界访问沙箱外文件',
+      suggestion: '确认路径经过沙箱校验（resolveSafe），未被外部输入直接拼接',
+    },
+    'dependency-change': {
+      nature: '调整依赖版本',
+      why: '依赖版本变化可能引入破坏性变更或隐式升级',
+      suggestion: '确认版本范围是否被放宽（如 ^ → *），以及是否有 lockfile 一并更新',
+    },
+    'test-assertion-change': {
+      nature: '改动测试断言',
+      why: '删除断言等于降低测试保护力度，回归可能悄悄发生',
+      suggestion: '确认断言是被移到别处，还是为了让测试通过而被删',
+    },
+    'process-exit': {
+      nature: '新增进程退出',
+      why: '新增的进程退出会让调用方（库使用者/上层命令）被强制中断',
+      suggestion: '确认是否应改抛异常或用退出码而非直接 exit',
+    },
+  },
 } as const;
 
 export type ZhDict = typeof zh;

@@ -49,12 +49,10 @@ export interface RiskRule {
    * 缺省表示直接跑正则（仅用于特征极短、正则本身很廉价的规则）。
    */
   prefilter?: string[];
-  /** 一句人话：为什么这是风险。 */
-  why: string;
-  /** 一句建议：该重点看什么。 */
-  suggestion: string;
-  /** 改动性质的措辞（用于「改动性质：替换网络超时逻辑」）；缺省用 `category`。 */
-  nature?: string;
+  // v5.8 M3 T3.2（闸门 B = B1）：`nature` / `why` / `suggestion` 三个**文案**字段已迁入
+  // i18n 词典（`t().riskRules[rule.id]`，见 `src/i18n/{zh,en}.ts`）——
+  // 模块级常量只在 import 时求值一次，放这里 `setLocale` 切换后不跟随。
+  // `category` **留在**本表：它进 `reflections.jsonl` 的 `categories`（盘上契约，不吃 locale）。
 }
 
 /** 一条风险命中。 */
@@ -103,19 +101,15 @@ export const RISK_RULES: readonly RiskRule[] = [
   {
     id: 'dangerous-delete',
     category: '删除/破坏性操作',
-    nature: '删除文件或递归删除',
     level: 'high',
     target: 'added',
     prefilter: ['rm -rf', 'unlink', 'rmdir', 'fs.rm', 'removeall'],
     patterns: [/rm\s+-rf\b/i, /\bunlink\s*\(/i, /\brmdir\s*\(/i, /\.rm\s*\(/i],
     negativePatterns: [/recursive:\s*false/i],
-    why: '新增了删除文件/目录的操作，误删后无法恢复',
-    suggestion: '确认删除路径是变量还是写死、有没有前置校验',
   },
   {
     id: 'destructive-write',
     category: '覆盖写',
-    nature: '覆盖写入文件/表',
     level: 'high',
     target: 'added',
     prefilter: ['writefile', 'truncate', 'drop table', 'writefilesync'],
@@ -130,8 +124,6 @@ export const RISK_RULES: readonly RiskRule[] = [
       /drop\s+table/i,
     ],
     negativePatterns: [/flag:\s*'a'/i, /{\s*flag:\s*'a'/i],
-    why: '覆盖写会丢失原内容，且不经确认不可逆',
-    suggestion: '确认目标文件是否允许被整体覆盖（还是应追加/局部修改）',
   },
   {
     // 顺序说明：db-mutation 必须排在 state-deletion 之前——`DELETE FROM t` 会同时命中
@@ -139,7 +131,6 @@ export const RISK_RULES: readonly RiskRule[] = [
     // （一行只报第一条命中规则，见 analyzeDiff 的 break）。同类「更具体优先」下同。
     id: 'db-mutation',
     category: '数据库写操作',
-    nature: '写入/修改数据库',
     level: 'high',
     target: 'added',
     prefilter: ['delete from', 'update ', 'insert into', 'create table', 'alter table'],
@@ -149,24 +140,18 @@ export const RISK_RULES: readonly RiskRule[] = [
       /insert\s+into/i,
       /(create|alter)\s+table/i,
     ],
-    why: '数据库写操作可能影响真实数据，且难以回滚',
-    suggestion: '确认是否有 WHERE 条件、是否在事务内、是否需要备份',
   },
   {
     id: 'state-deletion',
     category: '状态删除',
-    nature: '删除或清空状态',
     level: 'high',
     target: 'both',
     prefilter: ['delete ', '.splice(', '.clear(', 'reset('],
     patterns: [/\bdelete\s+\w+/i, /\.splice\s*\(/i, /\.clear\s*\(\s*\)/i, /\breset\s*\(/i],
-    why: '删除/清空状态可能导致用户数据或运行时上下文丢失',
-    suggestion: '确认删除后是否有恢复路径、是否影响已持久化的数据',
   },
   {
     id: 'auth-change',
     category: '鉴权/权限',
-    nature: '改动鉴权或权限逻辑',
     level: 'high',
     target: 'both',
     prefilter: ['auth', 'permission', 'role', 'jwt', 'isadmin', 'canaccess', 'session'],
@@ -180,13 +165,10 @@ export const RISK_RULES: readonly RiskRule[] = [
     ],
     // 仅 import 引入模块不改逻辑 → 不算（避免「引入 auth 工具就报高风险」）
     negativePatterns: [/^\s*import\b/, /^\s*\}\s*from\b/, /^\s*from\b/],
-    why: '鉴权/权限逻辑一旦放宽，等于把受保护能力开放出去',
-    suggestion: '确认判断方向没有取反（`允许` vs `拒绝`）、失败路径仍是拒绝',
   },
   {
     id: 'secret-hardcode',
     category: '密钥/凭据',
-    nature: '引入密钥或凭据',
     level: 'high',
     target: 'added',
     prefilter: ['sk-', 'apikey', 'api_key', 'password', 'secret', 'token ='],
@@ -203,13 +185,10 @@ export const RISK_RULES: readonly RiskRule[] = [
       /['"](?:your|xxx|<|\.\.\.|placeholder|example)/i,
       /['"]sk-\*+['"]/,
     ],
-    why: '硬编码密钥会进版本库与日志，泄露后需全量轮换',
-    suggestion: '确认密钥是否应从环境变量/密钥管理读取',
   },
   {
     id: 'network-timeout',
     category: '网络请求/超时',
-    nature: '改动网络请求或超时',
     level: 'medium',
     target: 'both',
     // ⚠️ prefilter 必须覆盖下面每条 pattern 的**字面特征**，否则 pattern 永远跑不到：
@@ -239,37 +218,28 @@ export const RISK_RULES: readonly RiskRule[] = [
       /AbortController/i,
     ],
     negativePatterns: [/^\s*\/\//, /^\s*\*/],
-    why: '超时/重试参数变化会改变失败时的行为（过久卡住、过短误判）',
-    suggestion: '确认超时值变化方向与失败重试次数是否与预期一致',
   },
   {
     id: 'silent-catch',
     category: '静默吞错',
-    nature: '吞掉异常不处理',
     level: 'medium',
     target: 'added',
     prefilter: ['catch'],
     patterns: [/catch\s*\{\s*\}/, /catch\s*\(\s*_?\w*\s*\)\s*\{\s*\}/, /\?\?\s*undefined/],
     // 空的 catch 后面紧接 throw / 打日志 → 不是静默吞错
     negativePatterns: [/\bthrow\b/, /console\.(error|warn)/, /logger\./],
-    why: '空 catch 会把错误吞掉，故障现场消失、排查成本转移到线上',
-    suggestion: '确认这里是否应该至少记录日志或向上抛出',
   },
   {
     id: 'error-branch-removal',
     category: '错误分支删除',
-    nature: '删除错误处理分支',
     level: 'high',
     target: 'removed',
     prefilter: ['throw', 'catch', 'reject(', 'return err'],
     patterns: [/\bthrow\b/, /\bcatch\b/, /\breject\s*\(/i, /return\s+err/i],
-    why: '删掉错误分支后，异常将不再被处理（可能静默失败或崩溃）',
-    suggestion: '确认这条错误处理是被移到别处，还是真的不需要了',
   },
   {
     id: 'concurrency',
     category: '并发/锁',
-    nature: '改动并发或锁',
     level: 'medium',
     target: 'both',
     prefilter: ['lock', 'mutex', 'semaphore', 'promise.all', 'setinterval', 'worker'],
@@ -281,25 +251,19 @@ export const RISK_RULES: readonly RiskRule[] = [
       /setInterval\s*\(/i,
       /\bworker\b/i,
     ],
-    why: '并发/锁相关改动容易引入竞态或死锁，且问题复现不稳定',
-    suggestion: '确认加锁范围是否覆盖全部共享状态访问、有无死锁顺序反转',
   },
   {
     id: 'config-env',
     category: '配置/环境变量',
-    nature: '改动配置或环境变量',
     level: 'medium',
     target: 'added',
     prefilter: ['process.env'],
     patterns: [/process\.env\.\w+/],
     negativePatterns: [/^\s*import\b/, /^\s*\/\//],
-    why: '新增环境变量依赖，未配置时可能取到 undefined 而走异常分支',
-    suggestion: '确认该 env 有默认值或缺失时给出可读报错',
   },
   {
     id: 'fs-boundary',
     category: '文件系统越界',
-    nature: '涉及路径拼接/越界写',
     level: 'high',
     target: 'added',
     // W1：`../` 与 Windows 的 `..\` **两种写法都必须命中**——只写 `\/` 会让
@@ -321,13 +285,10 @@ export const RISK_RULES: readonly RiskRule[] = [
       /^\s*(?:import|export)\s+['"]/,
       /\brequire\s*\(\s*['"]/,
     ],
-    why: '用户/模型可控路径拼接可能越界访问沙箱外文件',
-    suggestion: '确认路径经过沙箱校验（resolveSafe），未被外部输入直接拼接',
   },
   {
     id: 'dependency-change',
     category: '依赖变更',
-    nature: '调整依赖版本',
     level: 'medium',
     target: 'both',
     // ⚠️ prefilter 必须覆盖**全部 pattern 的字面特征**，否则 pattern 成死代码（同 network-timeout 的坑）：
@@ -348,30 +309,22 @@ export const RISK_RULES: readonly RiskRule[] = [
       /"(?:dev)?[dD]ependencies"\s*:/,
     ],
     // 工具类 devDependencies（不影响运行时）→ 降级由 level 调整，这里不整条排除
-    why: '依赖版本变化可能引入破坏性变更或隐式升级',
-    suggestion: '确认版本范围是否被放宽（如 ^ → *），以及是否有 lockfile 一并更新',
   },
   {
     id: 'test-assertion-change',
     category: '测试断言弱化',
-    nature: '改动测试断言',
     level: 'medium',
     target: 'removed',
     prefilter: ['expect(', 'tobe', 'tothrow', 'assert'],
     patterns: [/\bexpect\s*\(/, /\.toBe\w*\s*\(/, /\.toThrow\w*\s*\(/, /\bassert\b/],
-    why: '删除断言等于降低测试保护力度，回归可能悄悄发生',
-    suggestion: '确认断言是被移到别处，还是为了让测试通过而被删',
   },
   {
     id: 'process-exit',
     category: '进程退出',
-    nature: '新增进程退出',
     level: 'medium',
     target: 'added',
     prefilter: ['process.exit'],
     patterns: [/process\.exit\s*\(/],
-    why: '新增的进程退出会让调用方（库使用者/上层命令）被强制中断',
-    suggestion: '确认是否应改抛异常或用退出码而非直接 exit',
   },
 ];
 

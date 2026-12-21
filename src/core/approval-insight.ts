@@ -28,6 +28,7 @@
  * 让用户等待 + 花钱去买一个「可能更不准」的判断。
  */
 
+import { t } from '../i18n';
 import type { ImpactScanOptions, ImpactSummary } from './impact-scan';
 import { IMPACT_LIMITS, scanImpact } from './impact-scan';
 import type { RiskHit, RiskLevel, RiskRule } from './risk-rules';
@@ -151,6 +152,33 @@ export function lineMatchesRule(line: ParsedDiffLine, rule: RiskRule): boolean {
   return true;
 }
 
+/** 一条规则的三个文案字段（i18n 词典里的形状）。 */
+export interface RiskRuleText {
+  nature: string;
+  why: string;
+  suggestion: string;
+}
+
+/**
+ * 规则文案（v5.8 M3 T3.2 / 闸门 B = B1）：`nature` / `why` / `suggestion` 来自 i18n 词典。
+ *
+ * ## 为什么在**消费处**按 `rule.id` 取（而不是留在 `RISK_RULES` 里）
+ *
+ * 模块级常量在 import 时求值一次 ⇒ 字段留在规则表里，`setLocale('en')` 切换后不跟随
+ * —— 那正是本轮要治的病（`LUMEN_LOCALE=en` 时审批卡半中半英）。
+ * 词典 `riskRules` 的键 = 规则 id，zh / en 同构（`tests/i18n/en.test.ts` 断言键一致）。
+ *
+ * ## 未知 id（词典缺条目）
+ *
+ * 返回 `undefined`，由调用处兜底（`why` / `suggestion` 落空串、`nature` 落 `hit.category`）。
+ * 「每条 `rule.id` 在词典里三字段齐备且非空」由 `tests/core/risk-rules.test.ts` 钉住 ——
+ * 新增规则却忘加文案，测试会红，不靠运行时兜底遮住。
+ */
+export function riskRuleText(ruleId: string): RiskRuleText | undefined {
+  const table: Record<string, RiskRuleText | undefined> = t().riskRules;
+  return Object.hasOwn(table, ruleId) ? table[ruleId] : undefined;
+}
+
 /** 纯函数：对 diff 文本做规则匹配（**无 IO、无异常**，性能门覆盖）。 */
 export function analyzeDiff(detail: string, rules: readonly RiskRule[]): RiskHit[] {
   const hits: RiskHit[] = [];
@@ -160,6 +188,8 @@ export function analyzeDiff(detail: string, rules: readonly RiskRule[]): RiskHit
     }
     for (const rule of rules) {
       if (lineMatchesRule(line, rule)) {
+        // v5.8 M3 T3.2：文案按当前 locale 取（`rule.id` → 词典），规则表只留结构
+        const text = riskRuleText(rule.id);
         hits.push({
           ruleId: rule.id,
           category: rule.category,
@@ -167,8 +197,8 @@ export function analyzeDiff(detail: string, rules: readonly RiskRule[]): RiskHit
           side: line.side,
           line: line.text.trimEnd(),
           diffLineIndex: line.index,
-          why: rule.why,
-          suggestion: rule.suggestion,
+          why: text?.why ?? '',
+          suggestion: text?.suggestion ?? '',
         });
         break; // 一行只报一条（同规则命中多条特征不重复刷屏）
       }
@@ -188,13 +218,20 @@ export function levelOf(hits: readonly RiskHit[]): RiskLevel {
   return level;
 }
 
-/** 改动性质：按命中类别映射人话，去重，取前 3。 */
-export function changeNaturesFrom(hits: readonly RiskHit[], rules: readonly RiskRule[]): string[] {
-  const byId = new Map(rules.map((rule) => [rule.id, rule]));
+/**
+ * 改动性质：按命中类别映射人话，去重，取前 3。
+ *
+ * v5.8 M3 T3.2：`nature` 改从 i18n 词典取（`riskRuleText(hit.ruleId)?.nature`），
+ * 词典缺条目才落 `hit.category`（B1 下 `category` 仍是中文稳定值）。
+ * `_rules` 形参**保留**（调用方与导出签名不变），但本函数已不再用它查 `nature`
+ * —— 原来那个 `byId.get(id)?.nature` 正是「文案绑死在规则表里」的那处。
+ */
+export function changeNaturesFrom(hits: readonly RiskHit[], _rules: readonly RiskRule[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const hit of hits) {
-    const nature = byId.get(hit.ruleId)?.nature ?? hit.category;
+    // v5.8 M3 T3.2：`nature` 从词典取（B1 下 `category` 仍是中文稳定值、留在规则表）
+    const nature = riskRuleText(hit.ruleId)?.nature ?? hit.category;
     if (seen.has(nature)) {
       continue;
     }

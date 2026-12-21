@@ -16,7 +16,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { ApprovalInsight } from '../../src/core/approval-insight';
-import { emptyImpact, parseDiff } from '../../src/core/approval-insight';
+import { emptyImpact, parseDiff, riskRuleText } from '../../src/core/approval-insight';
 import type { ImpactSummary } from '../../src/core/impact-scan';
 import type { RiskHit, RiskLevel } from '../../src/core/risk-rules';
 import { RISK_RULES } from '../../src/core/risk-rules';
@@ -224,8 +224,9 @@ describe('红线① 措辞：medium 绝不出现「危险」', () => {
               ruleId: rule.id,
               category: rule.category,
               level: rule.level,
-              why: rule.why,
-              suggestion: rule.suggestion,
+              // v5.8 M3 T3.2：文案从词典取（`rule.why` / `rule.suggestion` 已迁进 i18n）
+              why: riskRuleText(rule.id)?.why ?? '',
+              suggestion: riskRuleText(rule.id)?.suggestion ?? '',
             }),
           ],
         }),

@@ -1282,6 +1282,106 @@ export const en = {
     advanced: 'Advanced',
     advancedHint: '  Run concertoai <command> --help for full usage of any command above',
   },
+  /**
+   * Risk-rule copy (v5.8 M3 T3.2: migrated from `src/core/risk-rules.ts`).
+   *
+   * Key = rule id (1:1 with `RISK_RULES[].id`); three fields per rule:
+   * `nature` (change nature) / `why` (why it matters) / `suggestion` (what to look at).
+   *
+   * Note: `category` is deliberately NOT here (gate B = B1) — it is persisted into
+   * `reflections.jsonl`'s `categories`, and letting it follow the locale would mix
+   * languages inside the same on-disk record.
+   *
+   * Wording red line (same as the `approval` group): keep medium-risk rules restrained —
+   * no alarmist wording (e.g. avoid "dangerous").
+   */
+  riskRules: {
+    'dangerous-delete': {
+      nature: 'Delete files or recursive delete',
+      why: 'Adds a file or directory deletion — once deleted it cannot be brought back',
+      suggestion:
+        'Check whether the delete path is hardcoded or a variable, and whether anything guards it first',
+    },
+    'destructive-write': {
+      nature: 'Overwrite a file or table',
+      why: 'Overwriting loses the previous content and cannot be undone without confirmation',
+      suggestion:
+        'Check whether the target may be overwritten as a whole (or should be appended to / edited partially)',
+    },
+    'db-mutation': {
+      nature: 'Write or modify a database',
+      why: 'Database writes can touch real data and are hard to roll back',
+      suggestion:
+        'Check for a WHERE clause, whether it runs inside a transaction, and whether a backup is needed',
+    },
+    'state-deletion': {
+      nature: 'Delete or clear state',
+      why: 'Clearing state can lose user data or runtime context',
+      suggestion:
+        'Check whether there is a recovery path and whether already-persisted data is affected',
+    },
+    'auth-change': {
+      nature: 'Change auth or permission logic',
+      why: 'Loosening auth or permission logic opens up protected capabilities',
+      suggestion:
+        'Check that the condition is not inverted (allow vs deny) and that the failure path still denies',
+    },
+    'secret-hardcode': {
+      nature: 'Introduce a secret or credential',
+      why: 'Hardcoded secrets end up in version control and logs; a leak forces a full rotation',
+      suggestion: 'Check whether the secret should be read from an env var or a secrets manager',
+    },
+    'network-timeout': {
+      nature: 'Change a network request or timeout',
+      why: 'Timeout and retry changes alter how failures behave (too long blocks, too short misjudges)',
+      suggestion: 'Check that the timeout direction and the retry count match what you expect',
+    },
+    'silent-catch': {
+      nature: 'Swallow an exception',
+      why: 'An empty catch hides the error — the failure scene disappears and debugging moves to production',
+      suggestion: 'Check whether this should at least log the error or rethrow it',
+    },
+    'error-branch-removal': {
+      nature: 'Remove an error-handling branch',
+      why: 'After removing the error branch, exceptions are no longer handled (silent failure or crash)',
+      suggestion: 'Check whether the handler moved elsewhere or is genuinely no longer needed',
+    },
+    concurrency: {
+      nature: 'Change concurrency or locking',
+      why: 'Concurrency and lock changes can introduce races or deadlocks, and they reproduce unreliably',
+      suggestion:
+        'Check that the lock covers all shared-state access and that lock order cannot invert',
+    },
+    'config-env': {
+      nature: 'Change config or environment variables',
+      why: 'Adds an env dependency; when unset it may read undefined and take an error path',
+      suggestion: 'Check that the env has a default, or a readable error when it is missing',
+    },
+    'fs-boundary': {
+      nature: 'Path joining / out-of-bounds write',
+      why: 'Paths built from user or model input can reach files outside the sandbox',
+      suggestion:
+        'Check that the path goes through the sandbox check (resolveSafe) and is not concatenated from external input',
+    },
+    'dependency-change': {
+      nature: 'Adjust a dependency version',
+      why: 'Dependency version changes can bring breaking changes or implicit upgrades',
+      suggestion:
+        'Check whether the version range was widened (e.g. ^ to *) and whether the lockfile is updated too',
+    },
+    'test-assertion-change': {
+      nature: 'Change test assertions',
+      why: 'Deleting assertions lowers test protection, so regressions can slip through quietly',
+      suggestion:
+        'Check whether the assertion moved elsewhere, or was deleted to make the test pass',
+    },
+    'process-exit': {
+      nature: 'Add a process exit',
+      why: 'A new process exit forcibly interrupts callers (library users and parent commands)',
+      suggestion:
+        'Check whether to throw instead, or to use an exit code rather than calling exit directly',
+    },
+  },
 } as const;
 
 export type EnDict = typeof en;

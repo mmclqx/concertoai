@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { analyzeDiff } from '../../src/core/approval-insight';
+import { analyzeDiff, riskRuleText } from '../../src/core/approval-insight';
 import { activeRiskRules, RISK_RULES } from '../../src/core/risk-rules';
 
 describe('规则表结构（T8 验收：≥14 条且字段齐备）', () => {
@@ -17,15 +17,19 @@ describe('规则表结构（T8 验收：≥14 条且字段齐备）', () => {
     expect(RISK_RULES.length).toBeGreaterThanOrEqual(14);
   });
 
-  it('每条规则字段齐备且非空', () => {
+  it('每条规则字段齐备且非空（文案三字段在 i18n 词典 —— v5.8 M3 T3.2）', () => {
     for (const rule of RISK_RULES) {
       expect(rule.id, 'ruleId').toBeTruthy();
       expect(rule.category, `${rule.id} category`).toBeTruthy();
       expect(['high', 'medium', 'low']).toContain(rule.level);
       expect(['added', 'removed', 'both']).toContain(rule.target);
       expect(rule.patterns.length, `${rule.id} patterns`).toBeGreaterThan(0);
-      expect(rule.why, `${rule.id} why`).toBeTruthy();
-      expect(rule.suggestion, `${rule.id} suggestion`).toBeTruthy();
+      // 文案（nature / why / suggestion）已从规则表迁进词典：按 rule.id 从 t().riskRules 取
+      const text = riskRuleText(rule.id);
+      expect(text, `${rule.id} 词典缺条目（新增规则必须同批加 riskRules.<id>）`).toBeDefined();
+      expect(text?.nature, `${rule.id} nature`).toBeTruthy();
+      expect(text?.why, `${rule.id} why`).toBeTruthy();
+      expect(text?.suggestion, `${rule.id} suggestion`).toBeTruthy();
     }
   });
 
@@ -78,10 +82,11 @@ describe('规则表静态性质（防止后续改动悄悄退化）', () => {
 
   it('每条规则都能答出「为什么是风险」与「看哪一行」（人话，非占位符）', () => {
     for (const rule of RISK_RULES) {
-      expect(rule.why.length, `${rule.id} why 过短`).toBeGreaterThan(4);
-      expect(rule.suggestion.length, `${rule.id} suggestion 过短`).toBeGreaterThan(4);
-      expect(rule.why, `${rule.id} why 是占位符`).not.toBe('TODO');
-      expect(rule.suggestion, `${rule.id} suggestion 是占位符`).not.toBe('TODO');
+      const text = riskRuleText(rule.id);
+      expect(text?.why.length ?? 0, `${rule.id} why 过短`).toBeGreaterThan(4);
+      expect(text?.suggestion.length ?? 0, `${rule.id} suggestion 过短`).toBeGreaterThan(4);
+      expect(text?.why, `${rule.id} why 是占位符`).not.toBe('TODO');
+      expect(text?.suggestion, `${rule.id} suggestion 是占位符`).not.toBe('TODO');
     }
   });
 });
