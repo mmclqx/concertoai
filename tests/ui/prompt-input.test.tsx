@@ -118,6 +118,38 @@ describe('PromptInput 光标', () => {
   });
 });
 
+describe('PromptInput：Ctrl 组合键不往输入框塞字符（v5.8 M1 闸门 A · 点 1 连带）', () => {
+  // 关了 Ink 的 `exitOnCtrlC` 之后，Ctrl+C 会以 `input='c' + key.ctrl=true` 送到这里；
+  // 没有 `if (key.ctrl) return` 守卫，按 Ctrl+C 就等于往输入框打一个 `c`（本组用例的第一条就是那个否定面）。
+  it('否定面：Ctrl+C（\\x03）被守卫拦下 —— 输入框里不出现 c', async () => {
+    const h = setup();
+    h.stdin.write('ab');
+    await sleep(30);
+    h.stdin.write('\x03'); // Ctrl+C
+    await sleep(30);
+    const frame = stripAnsi(h.lastFrame());
+    expect(frame, 'Ctrl+C 不该变成字符 c 塞进输入框').not.toContain('abc');
+    expect(frame).toContain('ab');
+    h.unmount();
+  });
+
+  it('否定面：其它 Ctrl 组合（Ctrl+A \\x01）同样不塞字符', async () => {
+    const h = setup();
+    h.stdin.write('\x01'); // Ctrl+A ⇒ input='a' + key.ctrl
+    await sleep(30);
+    expect(stripAnsi(h.lastFrame())).not.toContain('a');
+    h.unmount();
+  });
+
+  it('正例：普通字符 c 照常能打（守卫不是把 c 全禁了）', async () => {
+    const h = setup();
+    h.stdin.write('c');
+    await sleep(30);
+    expect(stripAnsi(h.lastFrame())).toContain('c');
+    h.unmount();
+  });
+});
+
 describe('PromptInput 历史', () => {
   it('Enter 提交并记录历史，↑/↓ 浏览', async () => {
     const h = setup();

@@ -83,4 +83,40 @@ describe('SessionPicker', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
     unmount();
   });
+
+  // v5.8 M1（闸门 A · 点 3）：Ctrl+C = 取消（与 Esc 同义）。
+  it('Ctrl+C（\\x03）触发取消回调（与 Esc 同义）', async () => {
+    const onCancel = vi.fn();
+    const { stdin, unmount } = render(
+      <SessionPicker sessions={sessions} onSelect={() => {}} onCancel={onCancel} />,
+    );
+    stdin.write('\x03'); // Ctrl+C
+    await sleep(30);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('否定面：裸 c 不触发取消（只有带 ctrl 的才算）', async () => {
+    const onCancel = vi.fn();
+    const { stdin, unmount } = render(
+      <SessionPicker sessions={sessions} onSelect={() => {}} onCancel={onCancel} />,
+    );
+    stdin.write('c'); // 裸 c：不是取消
+    await sleep(30);
+    expect(onCancel).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('Ctrl+C 取消不影响 Enter 选定（两种键各走各的回调）', async () => {
+    const onSelect = vi.fn();
+    const onCancel = vi.fn();
+    const { stdin, unmount } = render(
+      <SessionPicker sessions={sessions} onSelect={onSelect} onCancel={onCancel} />,
+    );
+    stdin.write('\x03');
+    await sleep(30);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+    unmount();
+  });
 });

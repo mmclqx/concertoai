@@ -353,6 +353,52 @@ describe('DeepSeekClient.streamChat', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it('流中中断（挂住的流、不自我报错）：abort 必须穿透到 fetch 的 signal，把 body 读取打断', async () => {
+    // v5.8 M1 T1.3（2026-12-21）：上一条「流中中断」用例的流在第二次 pull 时**自己** `controller.error`
+    // 了 ⇒ 即使 abort 信号根本没接到 body 上，那条用例也照样绿（**假绿**）。真实现是：
+    // `fetchWithTimeout` 的 `finally { removeEventListener('abort', onAbort) }` 在**拿到响应头**时
+    // 就把外部 signal 摘掉 ⇒ 流式半途按 Ctrl+C 时 `reader.read()` 永远等下一块
+    // （真 PTY 场景 B 实测：Ctrl+C 之后 10s 屏上还是「思索中」）。
+    // 这条流**永不 enqueue、永不 close、永不 error** —— 只有「abort 穿透到 fetch 的 signal」才可能结束。
+    const encoder = new TextEncoder();
+    let fetchSignal: AbortSignal | undefined;
+    const fetchImpl = vi.fn(
+      fakeFetch(async (_url, init) => {
+        fetchSignal = init.signal ?? undefined;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(chunkEvent({ content: '前半' })));
+            // 模拟 undici 的真行为：fetch 的 signal 一 abort，body 读取就报错。
+            // ⚠️ 这条接线是**被测对象**之外的东西（真 fetch 本来就这样）——
+            //    所以同时断言「外部 abort 有没有真的走到 fetch 的 signal」（下一行）。
+            init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }),
+    );
+    const client = new DeepSeekClient({ apiKey: 'k', maxRetries: 3, fetchImpl });
+    const controller = new AbortController();
+    const gen = client.streamChat({
+      model: 'm',
+      messages: baseMessages,
+      signal: controller.signal,
+    });
+    const firstChunk = await gen.next();
+    expect(firstChunk.value?.choices[0]?.delta.content).toBe('前半');
+    // 响应头已经回来了（第一块都到手了）—— 此刻外部 abort **必须仍然**传到 fetch 的 signal 上
+    controller.abort();
+    expect(
+      fetchSignal?.aborted,
+      '响应头到达之后 signal 仍应接线（否则流式半途按 Ctrl+C 打断不了 body 读取）',
+    ).toBe(true);
+    await expect(gen.next()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it('空响应体抛错', async () => {
     const fetchImpl = vi.fn(fakeFetch(async () => new Response(null, { status: 200 })));
     const client = new DeepSeekClient({ apiKey: 'k', maxRetries: 0, fetchImpl });

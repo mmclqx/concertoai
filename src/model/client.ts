@@ -454,8 +454,15 @@ export class DeepSeekClient implements ModelClient, UsageMetered {
     let attempt = 0;
     while (true) {
       let response: Response;
+      // v5.8 M1（闸门 A · 点 1）：`release()` 必须在**整条流结束**后再调 ——
+      // 响应头先到、body 还在读（SSE 场景），用户 Ctrl+C 停在 body 读取期间。
+      // 原实现（`finally { removeEventListener }`，拿到响应头即摘）⇒ 中断信号对 body 无效：
+      // 流式半途按 Ctrl+C 不会打断 `reader.read()`（真 PTY 场景 B 实测挂住 10s 无反应）。
+      let release = (): void => {};
       try {
-        response = await this.fetchWithTimeout(url, body, params.signal);
+        const fetched = await this.fetchWithTimeout(url, body, params.signal);
+        response = fetched.response;
+        release = fetched.release;
       } catch (error) {
         // K17：先归一（`TypeError: fetch failed` → `EndpointUnreachableError`），再判重试——
         // 这样「重试耗尽后抛给用户的那个错误」与「可重试判据看到的错误」是同一个类型。
@@ -468,38 +475,42 @@ export class DeepSeekClient implements ModelClient, UsageMetered {
         continue;
       }
 
-      if (!response.ok) {
-        const text = await response.text();
-        if (attempt < this.maxRetries && isRetryableStatus(response.status)) {
-          attempt += 1;
-          await sleep(this.retryDelayMs * 2 ** (attempt - 1));
-          continue;
-        }
-        throw new ApiError(response.status, text);
-      }
-      if (response.body === null) {
-        throw new Error('DeepSeek API 返回了空响应体');
-      }
-
       try {
-        for await (const data of readSseEvents(response.body)) {
-          if (data === '[DONE]') {
-            return;
+        if (!response.ok) {
+          const text = await response.text();
+          if (attempt < this.maxRetries && isRetryableStatus(response.status)) {
+            attempt += 1;
+            await sleep(this.retryDelayMs * 2 ** (attempt - 1));
+            continue;
           }
-          const chunk = JSON.parse(data) as ChatCompletionChunk;
-          // K15：usage 就地记账（在 yield 之前记，用户中断也已产生的 token 不会漏账）
-          this.recordUsage(chunk, params.model);
-          yield chunk;
+          throw new ApiError(response.status, text);
         }
-      } catch (error) {
-        // 流中中断统一为 AbortError，便于上层区分「用户中断」与「网络错误」；
-        // 非中断错误先做网络层归一（K17：断流也是「连不上端点」的一种，原文案无从归因）。
-        if (params.signal?.aborted) {
-          throw new DOMException('The operation was aborted.', 'AbortError');
+        if (response.body === null) {
+          throw new Error('DeepSeek API 返回了空响应体');
         }
-        throw normalizeFetchError(error, url, this.baseUrl);
+
+        try {
+          for await (const data of readSseEvents(response.body)) {
+            if (data === '[DONE]') {
+              return;
+            }
+            const chunk = JSON.parse(data) as ChatCompletionChunk;
+            // K15：usage 就地记账（在 yield 之前记，用户中断也已产生的 token 不会漏账）
+            this.recordUsage(chunk, params.model);
+            yield chunk;
+          }
+        } catch (error) {
+          // 流中中断统一为 AbortError，便于上层区分「用户中断」与「网络错误」；
+          // 非中断错误先做网络层归一（K17：断流也是「连不上端点」的一种，原文案无从归因）。
+          if (params.signal?.aborted) {
+            throw new DOMException('The operation was aborted.', 'AbortError');
+          }
+          throw normalizeFetchError(error, url, this.baseUrl);
+        }
+        return;
+      } finally {
+        release();
       }
-      return;
     }
   }
 
@@ -511,11 +522,23 @@ export class DeepSeekClient implements ModelClient, UsageMetered {
     this.tally.add(chunk.usage, model, this.now());
   }
 
+  /**
+   * 发请求并等到**响应头**返回。
+   *
+   * 返回 `{ response, release }`：`release()` 由调用方在**整条流读完之后**调用。
+   *
+   * v5.8 M1（闸门 A · 点 1）：**连接超时**仍只覆盖到响应头（`timeoutMs` 头注释口径，`clearTimeout`
+   * 就在拿到响应头之后）——但 **外部中断信号 `signal` 的接线必须活到 body 读完**。
+   * 原来是 `finally { removeEventListener('abort', onAbort) }`（拿到响应头即摘）⇒ 流式半途
+   * 用户按 Ctrl+C 时 `controller.abort` 不会被调，`reader.read()` 永远等下一块
+   * （真 PTY 场景 B 实测：Ctrl+C 后 10s 屏上仍是「思索中」，没有「生成已中断」）。
+   * 改：把 `onAbort` 的摘除挪进 `release()`；出错路径（fetch 抛）仍当场摘。
+   */
   private async fetchWithTimeout(
     url: string,
     body: string,
     signal?: AbortSignal,
-  ): Promise<Response> {
+  ): Promise<{ response: Response; release: () => void }> {
     if (signal?.aborted) {
       throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
     }
@@ -527,7 +550,7 @@ export class DeepSeekClient implements ModelClient, UsageMetered {
       this.timeoutMs,
     );
     try {
-      return await this.fetchImpl(url, {
+      const response = await this.fetchImpl(url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
@@ -537,9 +560,17 @@ export class DeepSeekClient implements ModelClient, UsageMetered {
         body,
         signal: controller.signal,
       });
-    } finally {
+      clearTimeout(timer);
+      return {
+        response,
+        release: () => {
+          signal?.removeEventListener('abort', onAbort);
+        },
+      };
+    } catch (error) {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
+      throw error;
     }
   }
 }

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { render } from 'ink-testing-library';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolCall } from '../../src/loop/types';
 import type {
   ChatCompletionChunk,
@@ -355,7 +355,37 @@ describe('App 集成', () => {
     });
     // 已生成内容保留在会话中
     expect(lastFrame()).toContain('第一段');
+    // v5.8 M1 否定面（闸门 A · 点 2）：中断后**仍在会话里**（不是退出会话）——
+    // 再发一句，AbortableModel 这一轮没被 abort ⇒ 能看到「第二段」。
+    // ⚠️ 本用例跑在 `ink-testing-library` 下（硬编码 `exitOnCtrlC: false`，与生产默认相反）；
+    //    生产那两处 render 真的传了 `exitOnCtrlC: false` 由源码护栏
+    //    `tests/scripts/chat-ctrl-c-wiring.test.ts` 钉住（单测绿 ≠ 生产可达）。
+    stdin.write('再来一句');
+    await sleep(50);
+    stdin.write('\r');
+    await waitFor(() => {
+      expect(lastFrame()).toContain('第二段');
+    });
     unmount();
+  });
+
+  it('空闲时按 Ctrl+C ⇒ process.exit(130)（闸门 A · 点 2；不是 exit() 的退出码 0）', async () => {
+    // 空闲 Ctrl+C 会真的调 `process.exit(130)` —— 这里把它 spy 掉（否则会打死 vitest worker）。
+    // 退出码 130 的真机读数在 T1.3 真 PTY 探针里（`.tmp-c58b-pty.mjs` 场景 C）。
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    try {
+      const model = new FakeModel([{ content: '不该出现' }]);
+      const { stdin, unmount } = render(
+        <App client={model} registry={registry} ctx={{ cwd: tmp }} model="deepseek-v4-flash" />,
+      );
+      stdin.write('\x03'); // Ctrl+C（空闲态）
+      await waitFor(() => {
+        expect(exitSpy).toHaveBeenCalledWith(130);
+      });
+      unmount();
+    } finally {
+      exitSpy.mockRestore();
+    }
   });
 
   it('工具执行与审批等待时显示状态行（工具名 + spinner）', async () => {
@@ -422,6 +452,8 @@ describe('App 集成', () => {
         ],
       },
       { content: '已取消' },
+      // v5.8 M1 否定面用：拒绝之后**还在会话里** ⇒ 再发一句能拿到这一条回复
+      { content: '还在会话里' },
     ]);
     const { stdin, lastFrame, unmount } = render(
       <App client={model} registry={registry} ctx={{ cwd: tmp }} model="deepseek-v4-flash" />,
@@ -437,6 +469,16 @@ describe('App 集成', () => {
       expect(lastFrame()).toContain('已取消');
     });
     expect(() => readFileSync(path.join(tmp, 'b.txt'))).toThrow();
+    // v5.8 M1 否定面（闸门 A）：审批态 Ctrl+C = **拒绝该操作**，不是退出会话 ——
+    // 会话还活着：再发一句，模型照常回话。
+    // ⚠️ 单测跑在 `ink-testing-library`（硬编码 `exitOnCtrlC: false`）下；生产可达性由源码护栏
+    //    `tests/scripts/chat-ctrl-c-wiring.test.ts` 钉住；真机读数见 T1.3 真 PTY 探针（场景 A）。
+    stdin.write('还在吗');
+    await sleep(50);
+    stdin.write('\r');
+    await waitFor(() => {
+      expect(lastFrame()).toContain('还在会话里');
+    });
     unmount();
   });
 
