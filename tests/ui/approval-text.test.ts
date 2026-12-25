@@ -20,7 +20,7 @@ import { emptyImpact, parseDiff, riskRuleText } from '../../src/core/approval-in
 import type { ImpactSummary } from '../../src/core/impact-scan';
 import type { RiskHit, RiskLevel } from '../../src/core/risk-rules';
 import { RISK_RULES } from '../../src/core/risk-rules';
-import { setLocale } from '../../src/i18n';
+import { DICTS, setLocale } from '../../src/i18n';
 import {
   analyzableDetail,
   COLLAPSED_DIFF_LINES,
@@ -32,17 +32,26 @@ import {
   renderApprovalText,
 } from '../../src/ui/approval-text';
 
+/**
+ * 某条规则的 zh 文案（v5.8 M3 T3.3 同源：fixture 直接读词典，不再抄产品词）。
+ *
+ * 抄一份文案进 fixture 的病：词典改一个词，fixture 与真链路就悄悄分叉 ——
+ * 断言仍然绿，但测的是「那份抄本」而不是产品。
+ * `category` 不在这里：B1 裁决下它不进词典（`reflections.jsonl` 的中文稳定值）。
+ */
+const zhRule = (id: keyof typeof DICTS.zh.riskRules) => DICTS.zh.riskRules[id];
+
 /** 构造一条命中。 */
 function hit(overrides: Partial<RiskHit> = {}): RiskHit {
   return {
     ruleId: 'network-timeout',
-    category: '网络请求/超时',
+    category: '网络请求/超时', // B1：category 不进词典（入盘的中文稳定值）
     level: 'medium',
     side: 'added',
     line: '+setTimeout(() => ctrl.abort(), 10000);',
     diffLineIndex: 2,
-    why: '超时/重试参数变化会改变失败时的行为（过久卡住、过短误判）',
-    suggestion: '确认超时值变化方向与失败重试次数是否与预期一致',
+    why: zhRule('network-timeout').why,
+    suggestion: zhRule('network-timeout').suggestion,
     ...overrides,
   };
 }
@@ -55,7 +64,7 @@ function insight(overrides: Partial<ApprovalInsight> = {}): ApprovalInsight {
     (hits.some((h) => h.level === 'high') ? 'high' : hits.length > 0 ? 'medium' : 'low');
   return {
     level,
-    changeNatures: hits.length > 0 ? ['改动网络请求或超时'] : [],
+    changeNatures: hits.length > 0 ? [zhRule('network-timeout').nature] : [],
     hits,
     focusLines: overrides.focusLines ?? (hits.length > 0 ? [hits[0]?.diffLineIndex ?? 0] : []),
     impact: overrides.impact ?? {
@@ -129,7 +138,8 @@ describe('rich 路径七区块', () => {
   it('渲染标题 / 改动性质 / 影响面 / 风险点 / 关注行 / diff / 按键', () => {
     const text = renderApprovalText({ ...BASE, insight: insight() });
     expect(text).toContain('中风险审批');
-    expect(text).toContain('改动性质：改动网络请求或超时');
+    // 同源（T3.3）：整行 = 词典标签 + 词典 nature，不抄产品词
+    expect(text).toContain(`${DICTS.zh.approval.natureLabel}${zhRule('network-timeout').nature}`);
     expect(text).toContain('影响面：');
     expect(text).toContain('💡 建议重点关注');
     expect(text).toContain('@@ -1,3 +1,4 @@');
@@ -200,12 +210,13 @@ describe('红线① 措辞：medium 绝不出现「危险」', () => {
         hits: [
           hit({
             ruleId: 'test-assertion-change',
-            category: '测试断言弱化',
-            why: '删除断言等于降低测试保护力度，回归可能悄悄发生',
-            suggestion: '确认断言是被移到别处，还是为了让测试通过而被删',
+            category: '测试断言弱化', // B1：category 不进词典
+            // 同源（T3.3）：这三句直接读词典 zh（红线 ① 钉的就是**词典里**有没有「危险」措辞）
+            why: zhRule('test-assertion-change').why,
+            suggestion: zhRule('test-assertion-change').suggestion,
           }),
         ],
-        changeNatures: ['改动测试断言'],
+        changeNatures: [zhRule('test-assertion-change').nature],
       }),
       intent: 'modify',
       showHelp: true,

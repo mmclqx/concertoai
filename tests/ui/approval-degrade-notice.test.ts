@@ -73,7 +73,8 @@ function degraded(reason: DegradeReason): ApprovalInsight {
 function healthyMedium(): ApprovalInsight {
   return {
     level: 'medium',
-    changeNatures: ['改动网络请求或超时'],
+    // 同源（v5.8 M3 T3.3）：不抄产品词 —— nature 读词典 zh（B1：category 不在词典里）
+    changeNatures: [DICTS.zh.riskRules['network-timeout'].nature],
     hits: [],
     focusLines: [],
     impact: emptyImpact('ok'),

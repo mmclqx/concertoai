@@ -52,17 +52,27 @@ afterEach(() => {
   setLocale('zh');
 });
 
+/**
+ * 某条规则的 zh 文案（v5.8 M3 T3.3 同源：fixture 读词典，不抄产品词）。
+ * `category` 不在词典里（B1：入盘的中文稳定值）。
+ */
+const zhRule = (id: keyof typeof DICTS.zh.riskRules) => DICTS.zh.riskRules[id];
+
+/** 某条规则的 `category`（不在词典里 —— B1：入盘的中文稳定值，读规则表本身）。 */
+const ruleCategory = (id: string): string =>
+  RISK_RULES.find((rule) => rule.id === id)?.category ?? '';
+
 /** 一条命中。 */
 function hit(overrides: Partial<RiskHit> = {}): RiskHit {
   return {
     ruleId: 'network-timeout',
-    category: '网络请求/超时',
+    category: '网络请求/超时', // B1：category 不进词典
     level: 'medium',
     side: 'added',
     line: '+  setTimeout(() => ctrl.abort(), 10000);',
     diffLineIndex: 3,
-    why: '超时/重试参数变化会改变失败时的行为（过久卡住、过短误判）',
-    suggestion: '确认超时值变化方向与失败重试次数是否与预期一致',
+    why: zhRule('network-timeout').why,
+    suggestion: zhRule('network-timeout').suggestion,
     ...overrides,
   };
 }
@@ -112,7 +122,15 @@ describe('ApprovalModal 七区块（rich）', () => {
         detail={DETAIL}
         intent="modify"
         insight={insight({
-          hits: [hit({ level: 'high', why: '新增了删除文件/目录的操作，误删后无法恢复' })],
+          hits: [
+            hit({
+              ruleId: 'dangerous-delete',
+              category: ruleCategory('dangerous-delete'),
+              level: 'high',
+              // 同源（T3.3）：why 读词典 zh
+              why: zhRule('dangerous-delete').why,
+            }),
+          ],
         })}
         ruleCount={RISK_RULES.length}
       />,
@@ -221,8 +239,10 @@ describe('ApprovalModal 七区块（rich）', () => {
           hits: [
             hit({
               ruleId: 'dangerous-delete',
+              category: ruleCategory('dangerous-delete'),
               level: 'high',
-              why: '新增了删除文件/目录的操作，误删后无法恢复',
+              // 同源（T3.3）：why 读词典 zh
+              why: zhRule('dangerous-delete').why,
             }),
           ],
           impact: emptyImpact('skipped'),
