@@ -8,6 +8,16 @@
 
 ## [Unreleased]
 
+## [5.7.0] — 2026-12-26
+
+> **本版 = v5.8「收口」轮**：用户可见行为变更 = **Ctrl+C 语义分三层**（M1）+ **风险规则文案 45 条迁入 i18n 词典**
+> （M3；`LUMEN_LOCALE=en` 下审批卡不再半中半英）。`src/` 改动仅限 `src/cli/chat.tsx` /
+> `src/ui/{App,PromptInput,SessionPicker}.tsx` / `src/model/client.ts`（M1）、`src/i18n/{zh,en}.ts` +
+> `src/core/{risk-rules,approval-insight}.ts`（M3）、`src/version.ts`（`VERSION`）。
+> 三环境 verify（默认 / `CONCERTOAI_AGENT=concertoai-loop` / `LUMEN_LOCALE=en`）**210 文件 / 3129 用例**同数全绿。
+> 依赖审计：`npm audit` **0 漏洞**（本轮把 `ink` 的传递依赖 `es-toolkit` 经 `overrides` 收敛到 ≥1.53.1，
+> 修 1 条 high：GHSA-mc5p-3gj7-h877）。
+
 ### Changed
 
 - **Ctrl+C 的语义分三层（v5.8 M1，闸门 A 全选 A；改码 `58bf613` + 护栏与否定面 `76fc6b1`）**：
@@ -17,6 +27,17 @@
   - **会话选择器（`chat -r` / `chat --resume`）里按 Ctrl+C ⇒ 取消**（与 Esc 同义）；取消路径不再甩 Node 堆栈（此前 = 未捕获拒绝 + 退出码 1），改为一行可读 + 退出码 0；
   - **`Esc` 空闲退出未动**（仍退出码 0，裁决只点了 Ctrl+C）。
   - 开发侧护栏：`tests/scripts/chat-ctrl-c-wiring.test.ts`（源码护栏 W1–W4，钉住「生产两处 `render()` 真的传了 `exitOnCtrlC: false`」——`ink-testing-library` 硬编码 `exitOnCtrlC: false` 与生产默认相反，单测绿不能当生产可达）+ `tests/ui/{app,prompt-input,session-picker}.test.tsx` 的否定面 + `tests/model/client.test.ts` 的「挂住的流」用例。真 PTY 三场景读数见 `docs/execution-log-20261219-0140.md` §二十二。
+
+- **审批卡的风险规则文案跟随 locale（v5.8 M3，闸门 B = B1）**：`nature` / `why` / `suggestion` **45 条**
+  （15 条规则 × 3 字段）从 `src/core/risk-rules.ts` 迁进 `src/i18n/{zh,en}.ts` 的 `riskRules` 组；
+  消费处改按 `rule.id` 取（`riskRuleText(ruleId)`）⇒ `LUMEN_LOCALE=en` 下审批卡的「改动性质 / 风险点 /
+  建议重点关注」不再半中半英（`zh` 侧逐字照抄原文）。**`category` 按 B1 裁决留在规则表**（中文稳定值，
+  进 `reflections.jsonl` 的 `categories` ⇒ 盘上契约不变）。护栏：`tests/core/risk-rules-i18n.test.ts`
+  （8 条：真链路双语护栏 + 字典契约 + B1 钉住）+ 3 个既有测试文件同源化（fixture 读词典，不抄产品词）。
+
+- **依赖：`es-toolkit` 经 `overrides` 收敛到 ≥1.53.1（运行时依赖链 `dependencies` → `ink@7.1.1` → `es-toolkit`）**：
+  修 `npm audit` 1 条 high（`es-toolkit` <1.53.1 的 `compat.template` 可把攻击者可控选项编译成可执行源码，
+  GHSA-mc5p-3gj7-h877）；`ink@7.1.1` 声明的范围是 `^1.45.1` ⇒ 1.53.1+ 仍在范围内（实测解析到 **1.54.0 overridden**）。
 
 ## [5.6.3] — 2026-12-19
 

@@ -1,6 +1,6 @@
 # ConcertoAI 架构文档
 
-> 版本：**v5.7 完结 · 已发布 `@concertoai/cli@5.6.3`**（正文记述至 v5.0 M1-M2，此后各轮能力见 §1「版本能力」条目；版本行按**当前真实状态**写，v5.8 M6 发布 5.7.0 后再改一次）· 2026-12-25
+> 版本：**v5.8 完结 · 已发布 `@concertoai/cli@5.7.0`**（闸门 C 第二次修正：T4.1 先写「v5.7 完结 / 5.6.3 已发布」，M6 发布 5.7.0 后改到这里；正文记述至 v5.0 M1-M2，此后各轮能力见 §1「版本能力」条目）· 2026-12-26
 > 本文档基于当前代码实现编写，作为后续维护与扩展的技术参考。
 > 配套文档：[v3.0 开发任务](../03-开发计划与任务/v3.0-dev-tasks.md)、[v3.1 开发计划](../03-开发计划与任务/v3.1-dev-plan-ai.md)、[v3.3 开发计划](../03-开发计划与任务/v3.3-dev-plan.md)、[v3.4 开发计划](../03-开发计划与任务/v3.4-dev-plan.md)、[v4.0 开发计划终稿](../03-开发计划与任务/v4.0-dev-plan-final.md)（已实施）、[任务看板](../03-开发计划与任务/TASKS.md)
 
@@ -27,7 +27,7 @@ ConcertoAI 是一款**中文优先**的终端编码助手 CLI（DeepSeek 驱动�
   - **v5.6.2**（2026-12-18，**无用户可见行为改动**）：`ObservabilityPanel.tsx` 头注释对齐现行渲染判据（绝对毫秒门槛已下线 ⇒ 改相对比值口径 `T50 < T5 × 8` + 5000ms 灾难上限）+ 渲染冒烟判据改相对比值（开发侧测试）；
   - **v5.6.3**（2026-12-19，**无用户可见行为改动**）：**CI：macOS job 因 GitHub runner 容量 `cancelled` 时自动补跑（最多 2 次）**——`.github/workflows/macos-rerun.yml` + `scripts/macos-rerun.mjs` + `scripts/lib/macos-rerun.mjs` + `tests/scripts/macos-rerun.test.ts`（38 条）；**真红（`failure`/`timed_out`）永不重跑**、按 `run_attempt` 节流、需 repo secret `MACOS_RERUN_PAT`（缺则 fail-closed）；方案与 PAT 设置见 [`docs/16-CI容量补跑-macOS.md`](../16-CI容量补跑-macOS.md)。这些**不进 npm 包**（`package.json` 的 `files` 只有 `dist` / `LICENSES` / `THIRD_PARTY_NOTICES.md`）；
   - **v5.7 收尾读数（2026-12-18）**：M1–M4 全 ✅、T1.1–T4.1 全 ✅；三环境 verify **206 文件 / 3045 用例**同数全绿；`git diff --stat v5.6.0..HEAD -- src/` 只差 `src/version.ts` 的 `VERSION` 一行；闸门 1（`docs/15` 模块点选）**未点选** ⇒ 留给 v5.8；v5.4–v5.6 候选队列与两轮手工测试/自审产物见 [`v5.4-v5.6-iteration-log.md`](../03-开发计划与任务/v5.4-v5.6-iteration-log.md)；
-  - **v5.8（进行中，发版目标 5.7.0）**：Ctrl+C 语义分三层（审批框 = 拒绝 / 流式中 = 中断并保留已生成内容 / 空闲 = 退出码 130；见 `CHANGELOG [Unreleased]`）+ 风险规则文案（`nature`/`why`/`suggestion` 45 条）迁进 i18n 词典（`category` 按 B1 保持中文稳定值）——**发布后版本行再改一次**。
+  - **v5.8（已发布 `5.7.0`，2026-12-26）**：Ctrl+C 语义分三层（审批框 = 拒绝 / 流式中 = 中断并保留已生成内容 / 空闲 = 退出码 130；见 `CHANGELOG [5.7.0]`）+ 风险规则文案（`nature`/`why`/`suggestion` 45 条）迁进 i18n 词典（`category` 按 B1 保持中文稳定值）+ `es-toolkit` overrides 修 1 条 high audit。
 
 ## 2. 架构全景图
 
