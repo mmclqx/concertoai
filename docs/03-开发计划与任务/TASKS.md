@@ -8,6 +8,37 @@
 
 ---
 
+## 🆕 v5.9（**i18n 第二批 + plain 大 diff 折叠** · 有 plan / tasks 的版本：M0–M3 + T0.1–T3.1，**不是候选队列**）
+
+> 计划：[`v5.9-dev-plan.md`](./v5.9-dev-plan.md) · 任务书：[`v5.9-dev-tasks.md`](./v5.9-dev-tasks.md)（**2026-12-26 用户已确认**，三处闸门已点）
+> 依据：用户 2026-12-26 裁决（**选 A（i18n 第二批，头部 3–5 个 A 桶文件、排除 D 桶 `guide-render.ts` / `handoff.ts`）+ C ② 叉（plain 大 diff 折叠，可读性修改、不宣称修好 #11）**；**B 不动 ／ D 下一轮打包 ／ E 维持不动**）+ 同轮**三处闸门**（**A = A1** ／ **B = B1** ／ **C = C1**）；2026-12-27 用户「**按已确认的 A1 / B1 / C1 开工——instruction-state write → T0.2 建看板 v5.9 段 → T1.x**」
+> 基线 `2ed50b3` · verify **210 文件 / 3129 用例**（v5.8 `prepublishOnly` 现跑）· 已发布 `@concertoai/cli@5.7.0` · 发版目标 **5.8.0**（minor）· 预估 **8.6h**
+> 闸门裁决落点（不重开）：**A1** —— 5 个文件 = `src/cli/slash/agent.ts` 34 + `src/workflow/parser.ts` 28 + `src/cli/project.ts` 23 + `src/ui/ReviewReport.tsx` 21 + `src/cli/account.ts` 19 = **125 处**（未选：A2 3 个 85 / A3 4 个 106 / A0 不做）；**B1** —— plain 也认 `[v]`（折叠行复用 `dict.diffFold`，展开上限 `MAX_FULL_DIFF_LINES` = 500 + `diffTruncated` 行 ⇒「按 v 查看完整 diff」第一次为真）；**C1** —— 复用 `COLLAPSED_DIFF_LINES` = **12**（不新增常量；代价：§0.4-3 那条 21 行 plain 断言按新口径改并写明原因）
+> **红线**：**#11 维持 ⏸ 挂起**（C ② 叉是**可读性修改**，**不宣称修好 #11**；`App.tsx` 的按键分发 / `useInput` / raw mode / `SessionPicker` 一个字不动）
+
+| 里程碑 | 任务 | 状态 | 出口（做到哪算完） |
+|---|---|---|---|
+| **M0** | T0.1 流程闸门 + T0.2 看板建段 | ✅ **已完成（2026-12-27）** | 判据登记（`.git/concertoai-current-instruction.json`，C1–C3 RED / C5 GREEN 红线守卫）+ 本段落盘 |
+| **M1** | T1.1 文案表 / T1.2 迁移 125 处 / T1.3 同源 + 双语护栏 + 变异探针 / T1.4 复尺 | ⬜ 未开工 | 验收 1–9（闸门 A1） |
+| **M2** | T2.1 现状取证（只读）/ T2.2 `renderPlainLines` 折叠 / T2.3 用例 + 探针 / T2.4 文档 | ⬜ 未开工 | 验收 10–16（闸门 B1 / C1） |
+| **M3** | T3.1 发版轮（**5.8.0**） | ⬜ 未开工 | 验收 17–20 |
+
+| 任务 | 内容 | 状态 |
+|---|---|---|
+| **T0.1** | 流程闸门：plan + tasks 同批提交 → 用户确认（2026-12-26）→ `instruction-state write` 登记 C1–C5 | ✅ **已完成（2026-12-27）** —— 写盘成功（判据 5 / 步骤 4 / currentStep=1）；基线 C1 RED（v5.9 段 0）／C2 RED（5 文件 34/28/23/21/19）／C3 RED（plain 850 行 = 3 行）／C4 RED（未推）／C5 GREEN（红线守卫） |
+| **T0.2** | 看板新建 v5.9 段（标题行 + 里程碑表 + 任务表 + 闸门裁决一行） | ✅ **已完成（2026-12-27）** —— v5.9 段标题全文 1 次、v5.8 段标题仍 1 次、`check-doc-links` exit 0 |
+| **T1.1** | 5 文件 125 处**文案表** + 边界核对 + 词典分组落点（docs-only） | ⬜ 未开工 |
+| **T1.2** | 迁移：`i18n/{zh,en}.ts` + 5 个模块（`slash/agent.ts` / `workflow/parser.ts` / `cli/project.ts` / `ui/ReviewReport.tsx` / `cli/account.ts`） | ⬜ 未开工 |
+| **T1.3** | 测试同源 + 双语护栏（双向）+ 变异探针 + 真链路读数 | ⬜ 未开工 |
+| **T1.4** | 复尺（1048 → 923）+ `docs/15` §8.9 进度行 + en 表头对齐登记 | ⬜ 未开工 |
+| **T2.1** | plain 现状 + 阈值取证（**只读**） | ⬜ 未开工 |
+| **T2.2** | 改码：`src/ui/approval-text.ts` 一个文件（`renderPlainLines` 的 detail 折叠 + 认 `fullDiff`） | ⬜ 未开工 |
+| **T2.3** | 用例（台阶自证 + 否定面）+ 变异探针 3 枚 + 帧读数 + 改口径那一条 | ⬜ 未开工 |
+| **T2.4** | 文档：`CHANGELOG [Unreleased]` / `ARCHITECTURE` **D100** / 看板 #11 行**只追加**一句 | ⬜ 未开工 |
+| **T3.1** | 发版轮（**5.8.0**）：20 条发布门 + bump + publish + 版本行二次修正 | ⬜ 未开工 |
+
+---
+
 ## 🆕 v5.8（**收口** · 有 plan / tasks 的版本：按任务书列 M0–M6 + T0.1–T6.1，**不是候选队列**）
 
 > 计划：[`v5.8-dev-plan.md`](./v5.8-dev-plan.md) · 任务书：[`v5.8-dev-tasks.md`](./v5.8-dev-tasks.md)（2026-12-21 用户确认）
