@@ -15,10 +15,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  promptSecret,
   runAccountListCommand,
   runAccountSwitchCommand,
   runLoginCommand,
@@ -26,7 +28,11 @@ import {
   runWhoamiCommand,
 } from '../../src/cli/account';
 import { maskApiKey, resolveApiKey } from '../../src/cli/common';
+import { fmt, setLocale, t } from '../../src/i18n';
 import { getActiveAccount, getApiKeyFor, saveAccount } from '../../src/store/accounts';
+
+/** v5.9 T1.3 同源：断言读词典（`A()` 先例见 `tests/ui/approval-modal.test.tsx`）。 */
+const A = () => t().accountCmd;
 
 let tmp: string;
 let root: string;
@@ -34,6 +40,7 @@ let logs: string[];
 let logSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  setLocale('zh'); // v5.9 T1.3：locale 复位（承重点 —— 删这行 ⇒ 同源断言在全量里跟随上一文件的语言）
   tmp = mkdtempSync(path.join(os.tmpdir(), 'account-cli-'));
   root = path.join(tmp, 'accounts');
   logs = [];
@@ -65,12 +72,57 @@ describe('maskApiKey（打码）', () => {
   });
 });
 
+describe('promptSecret（输入不回显：字符显示 *）', () => {
+  /**
+   * v5.9 T1.3 验收 7：`promptSecret(question)` 的提问句在 `rl.question(question)`（写出提示）与
+   * `_writeToOutput` 的 `str.includes(question)`（掩码闸门）**两处共用同一个局部变量**。
+   * 若两处不是同一个串（例如只把其中一处本地化）⇒ 提示句被判成「用户输入」打成 `*`，或明文回显。
+   * 变异探针（写进本轮日志）：把 `str.includes(question)` 改成 `str.includes(`${question}x`)`
+   * ⇒ 本用例 `toContain(question)` 红。
+   */
+  it('提示句正常显示 + 输入明文不落屏 + 每个输入字符一颗 *（假 TTY stdin）', async () => {
+    // promptSecret 在 `process.stdin.isTTY !== true` 时直接返回 '' ⇒ 必须造一个假 TTY stdin；
+    // readline 在 terminal:true 下会调 setRawMode，给空实现。
+    const stdin = new PassThrough() as PassThrough & {
+      isTTY?: boolean;
+      setRawMode?: (mode: boolean) => void;
+    };
+    stdin.isTTY = true;
+    stdin.setRawMode = () => {};
+    const stdinDesc = Object.getOwnPropertyDescriptor(process, 'stdin');
+    Object.defineProperty(process, 'stdin', { value: stdin, configurable: true });
+
+    const writes: string[] = [];
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown) => {
+      writes.push(String(chunk));
+      return true;
+    }) as never);
+    try {
+      const question = fmt(A().apikeyPrompt, { name: 'work' });
+      const pending = promptSecret(question);
+      // rl.question 同步写出提示 ⇒ 此刻屏上已有提问句（不写死 sleep，避免计时 flake）
+      expect(writes.join('')).toContain(question);
+      stdin.write('sk-secret-xyz\r');
+      expect(await pending).toBe('sk-secret-xyz');
+      const screen = writes.join('');
+      expect(screen).not.toContain('sk-secret'); // 明文不落屏
+      // 逐字符一颗 *（回车也会各打一颗：实测 14 颗 = 13 个字符 + \r ⇒ 断言「至少每字符一颗」）
+      expect((screen.match(/\*/g) ?? []).length).toBeGreaterThanOrEqual('sk-secret-xyz'.length);
+    } finally {
+      writeSpy.mockRestore();
+      if (stdinDesc !== undefined) {
+        Object.defineProperty(process, 'stdin', stdinDesc);
+      }
+    }
+  });
+});
+
 describe('runLoginCommand（T3.2）', () => {
   it('--key 非交互注入：创建账号并自动设为 active，输出打码', async () => {
     await runLoginCommand({ name: 'work', key: KEY, accountsRoot: root });
     expect(await getApiKeyFor('work', root)).toBe(KEY);
     expect(await getActiveAccount(root)).toBe('work');
-    expect(out()).toContain('✅ 账号 work 已登录');
+    expect(out()).toContain(fmt(A().loggedIn, { name: 'work', mask: maskApiKey(KEY) }));
     expect(out()).toContain(maskApiKey(KEY));
     expect(out()).not.toContain(KEY); // 不泄露完整 Key
   });
@@ -93,8 +145,7 @@ describe('runLogoutCommand', () => {
     await setActiveAccount('work', root);
     await runLogoutCommand({ name: 'work', accountsRoot: root });
     expect(await getActiveAccount(root)).toBeUndefined();
-    expect(out()).toContain('已登出');
-    expect(out()).toContain('账号文件保留');
+    expect(out()).toContain(fmt(A().loggedOutKept, { name: 'work' }));
     // 文件仍在
     expect(await getApiKeyFor('work', root)).toBe(KEY);
   });
@@ -102,7 +153,7 @@ describe('runLogoutCommand', () => {
   it('purge=true：删除账号文件', async () => {
     await saveAccount('work', KEY, { accountsRoot: root });
     await runLogoutCommand({ name: 'work', purge: true, accountsRoot: root });
-    expect(out()).toContain('--purge');
+    expect(out()).toContain(fmt(A().loggedOutPurged, { name: 'work' }));
     let threw = false;
     try {
       await getApiKeyFor('work', root);
@@ -114,7 +165,7 @@ describe('runLogoutCommand', () => {
 
   it('未注册账号 → 提示未注册', async () => {
     await runLogoutCommand({ name: 'ghost', accountsRoot: root });
-    expect(out()).toContain('未注册');
+    expect(out()).toContain(fmt(A().notRegistered, { name: 'ghost' }));
   });
 });
 
@@ -124,14 +175,14 @@ describe('runWhoamiCommand', () => {
     const { setActiveAccount } = await import('../../src/store/accounts');
     await setActiveAccount('work', root);
     await runWhoamiCommand({ accountsRoot: root });
-    expect(out()).toContain('当前账号: work');
+    expect(out()).toContain(fmt(A().whoamiActive, { name: 'work', mask: maskApiKey(KEY) }));
     expect(out()).toContain(maskApiKey(KEY));
     expect(out()).not.toContain(KEY);
   });
 
   it('无 active → 提示未登录', async () => {
     await runWhoamiCommand({ accountsRoot: root });
-    expect(out()).toContain('当前未登录');
+    expect(out()).toContain(A().whoamiNone);
   });
 
   it('T4.4 active 指针指向缺失账号 → 给出可复制的修复命令', async () => {
@@ -139,7 +190,7 @@ describe('runWhoamiCommand', () => {
     await setActiveAccount('ghost', root);
     await runWhoamiCommand({ accountsRoot: root });
     expect(out()).toContain('ghost');
-    expect(out()).toContain('concertoai login ghost');
+    expect(out()).toContain(fmt(A().whoamiMissing, { name: 'ghost' }));
   });
 });
 
@@ -151,18 +202,18 @@ describe('runAccountListCommand / runAccountSwitchCommand', () => {
     await setActiveAccount('b', root);
     await runAccountListCommand({ accountsRoot: root });
     expect(out()).toContain('a');
-    expect(out()).toContain('b ★（当前）');
+    expect(out()).toContain(fmt(A().listActive, { name: 'b' }));
   });
 
   it('switch：切换到已存在账号；未登录账号报错', async () => {
     await saveAccount('work', KEY, { accountsRoot: root });
     await runAccountSwitchCommand({ name: 'work', accountsRoot: root });
     expect(await getActiveAccount(root)).toBe('work');
-    expect(out()).toContain('✅ 已切换到账号 work');
+    expect(out()).toContain(fmt(A().switched, { name: 'work' }));
 
     logs = [];
     await runAccountSwitchCommand({ name: 'ghost', accountsRoot: root });
-    expect(out()).toContain('未登录');
+    expect(out()).toContain(fmt(A().switchNotLoggedIn, { name: 'ghost' }));
   });
 });
 

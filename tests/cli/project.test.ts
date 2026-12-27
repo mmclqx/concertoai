@@ -17,13 +17,18 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runProjectCommand } from '../../src/cli/project';
+import { fmt, setLocale, t } from '../../src/i18n';
 import { ProjectRegistry } from '../../src/store/projects';
+
+/** v5.9 T1.3 同源：断言读词典（`A()` 先例见 `tests/ui/approval-modal.test.tsx`）。 */
+const P = () => t().projectCmd;
 
 let tmp: string;
 let logs: string[];
 let logSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  setLocale('zh'); // v5.9 T1.3：locale 复位（承重点 —— 删这行 ⇒ 同源断言在全量里跟随上一文件的语言）
   tmp = mkdtempSync(path.join(os.tmpdir(), 'project-cli-'));
   logs = [];
   logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
@@ -44,7 +49,7 @@ describe('project add', () => {
     mkdirSync(projDir, { recursive: true });
     await runProjectCommand({ cwd: projDir, action: 'add', name: 'demo', registryFile: regFile() });
     const out = logs.join('\n');
-    expect(out).toContain('✅ 项目 demo 已注册');
+    expect(out).toContain(fmt(P().added, { name: 'demo', path: projDir.replace(/\\/g, '/') }));
     expect(out).toContain(projDir.replace(/\\/g, '/'));
     // 落盘
     const reg = await ProjectRegistry.load(regFile());
@@ -67,7 +72,7 @@ describe('project add', () => {
       path: path.join(tmp, 'b'),
       registryFile: regFile(),
     });
-    expect(logs.join('\n')).toContain('已注册');
+    expect(logs.join('\n')).toContain(fmt(P().addAlreadyExists, { name: 'demo' }));
     const reg = await ProjectRegistry.load(regFile());
     expect(reg.get('demo')?.path).toBe(path.join(tmp, 'a').replace(/\\/g, '/'));
   });
@@ -112,12 +117,12 @@ describe('project list', () => {
     expect(out).toContain('demo');
     expect(out).toContain('alpha');
     expect(out).toContain(path.join(tmp, 'demo').replace(/\\/g, '/'));
-    expect(out).toContain('注册时间');
+    expect(out).toContain(P().colAddedAt);
   });
 
   it('空注册表 → 提示暂无', async () => {
     await runProjectCommand({ cwd: tmp, action: 'list', registryFile: regFile() });
-    expect(logs.join('\n')).toContain('暂无');
+    expect(logs.join('\n')).toContain(P().listEmpty);
   });
 
   it('T4.3 三列表格（名称|路径|注册时间）+ 当前 cwd 项目 ★（当前）高亮', async () => {
@@ -131,16 +136,16 @@ describe('project list', () => {
     await runProjectCommand({ cwd: projDir, action: 'list', registryFile: regFile() });
     const out = logs.join('\n');
     // 三列表头
-    expect(out).toContain('名称');
-    expect(out).toContain('路径');
-    expect(out).toContain('注册时间');
+    expect(out).toContain(P().colName);
+    expect(out).toContain(P().colPath);
+    expect(out).toContain(P().colAddedAt);
     // 两项目均列出
     expect(out).toContain('demo');
     expect(out).toContain('alpha');
     // 当前 cwd 命中项目带 ★（当前）标记（chalk 高亮行）
-    expect(out).toContain('demo ★（当前）');
+    expect(out).toContain(fmt(P().currentMark, { name: 'demo' }));
     // alpha 不带标记
-    expect(out).not.toContain('alpha ★');
+    expect(out).not.toContain(fmt(P().currentMark, { name: 'alpha' }));
   });
 });
 
@@ -153,7 +158,7 @@ describe('project remove', () => {
     await reg.save();
 
     await runProjectCommand({ cwd: tmp, action: 'remove', name: 'demo', registryFile: regFile() });
-    expect(logs.join('\n')).toContain('🗑️ 项目 demo 已卸载');
+    expect(logs.join('\n')).toContain(fmt(P().removed, { name: 'demo' }));
     const reloaded = await ProjectRegistry.load(regFile());
     expect(reloaded.has('demo')).toBe(false);
     // 项目目录未被删除
@@ -162,7 +167,7 @@ describe('project remove', () => {
 
   it('未注册 → 输出「未注册」', async () => {
     await runProjectCommand({ cwd: tmp, action: 'remove', name: 'ghost', registryFile: regFile() });
-    expect(logs.join('\n')).toContain('项目 ghost 未注册');
+    expect(logs.join('\n')).toContain(fmt(P().notRegistered, { name: 'ghost' }));
   });
 });
 
@@ -176,16 +181,16 @@ describe('project switch（T2.3）', () => {
 
     await runProjectCommand({ cwd: tmp, action: 'switch', name: 'demo', registryFile: regFile() });
     const out = logs.join('\n');
-    expect(out).toContain('✅ 已切换到项目 demo');
+    expect(out).toContain(fmt(P().switched, { name: 'demo', path: projDir.replace(/\\/g, '/') }));
     expect(out).toContain(projDir.replace(/\\/g, '/'));
-    expect(out).toContain('-p');
+    expect(out).toContain(P().switchHint);
   });
 
   it('未注册 → 输出「未注册」并提示先注册', async () => {
     await runProjectCommand({ cwd: tmp, action: 'switch', name: 'ghost', registryFile: regFile() });
     const out = logs.join('\n');
     expect(out).toContain('项目 ghost 未注册');
-    expect(out).toContain('project add');
+    expect(out).toContain(fmt(P().switchNotRegistered, { name: 'ghost' }));
   });
 });
 
@@ -197,15 +202,15 @@ describe('project info', () => {
 
     await runProjectCommand({ cwd: tmp, action: 'info', name: 'demo', registryFile: regFile() });
     const out = logs.join('\n');
-    expect(out).toContain('路径');
-    expect(out).toContain('注册时间');
-    expect(out).toContain('白名单');
-    expect(out).toContain('MCP 服务');
-    expect(out).toContain('使用全局');
+    expect(out).toContain(P().colPath);
+    expect(out).toContain(P().colAddedAt);
+    expect(out).toContain(fmt(P().infoWhitelist, { value: P().unsetGlobal }));
+    expect(out).toContain(fmt(P().infoMcpServers, { value: P().unsetGlobal }));
+    expect(out).toContain(P().unsetGlobal);
   });
 
   it('未注册 → 输出「未注册」', async () => {
     await runProjectCommand({ cwd: tmp, action: 'info', name: 'ghost', registryFile: regFile() });
-    expect(logs.join('\n')).toContain('项目 ghost 未注册');
+    expect(logs.join('\n')).toContain(fmt(P().notRegistered, { name: 'ghost' }));
   });
 });

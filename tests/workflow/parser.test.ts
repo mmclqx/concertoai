@@ -2,14 +2,28 @@
  * 工作流 YAML 解析/序列化/校验/依赖推断测试（v4.0 M2 T2.2/T2.4/T2.5）。
  */
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { fmt, setLocale, t } from '../../src/i18n';
 import {
   inferDependencies,
   parseWorkflowYaml,
   serializeWorkflowYaml,
 } from '../../src/workflow/parser';
 import type { Workflow, WorkflowStep } from '../../src/workflow/types';
+
+/** v5.9 T1.3 同源：断言读词典（`A()` 先例见 `tests/ui/approval-modal.test.tsx`）。 */
+const W = () => t().workflow;
+/**
+ * 报错模板「行号前缀之后」的那段（`第 {line} 行：…` ／ `Line {line}: …`）。
+ *
+ * 行号随样本变化、不值得写死 ⇒ 断言只锁不含行号的那段；仍读词典（改词会跟着走）。
+ */
+const bodyAfterLineNo = (template: string): string => template.replace(/^.*?[：:]\s*/, '');
+
+beforeEach(() => {
+  setLocale('zh'); // v5.9 T1.3：locale 复位（承重点 —— 删这行 ⇒ 同源断言在全量里跟随上一文件的语言）
+});
 
 describe('parseWorkflowYaml（T2.2 解析 + zod 校验）', () => {
   it('解析完整 YAML（name/description/steps + depends/files/retry/require）', () => {
@@ -53,27 +67,28 @@ describe('parseWorkflowYaml（T2.2 解析 + zod 校验）', () => {
   it('未知顶层键 → 抛错', () => {
     expect(() =>
       parseWorkflowYaml('name: x\nfoo: bar\nsteps:\n  - name: a\n    run: echo a'),
-    ).toThrow('未知顶层键');
+    ).toThrow(fmt(W().parseUnknownTopKey, { line: 1, key: 'foo' }));
   });
 
   it('缺失 steps → 抛错', () => {
-    expect(() => parseWorkflowYaml('name: x')).toThrow('缺少 steps');
+    expect(() => parseWorkflowYaml('name: x')).toThrow(W().parseMissingSteps);
   });
 
   it('steps 列表缩进不一致 → 抛错（含行号）', () => {
     const yaml = 'name: x\nsteps:\n  - name: a\n    run: echo a\n - name: b\n    run: echo b';
-    expect(() => parseWorkflowYaml(yaml)).toThrow('缩进');
+    // 该样本最后一行缩进 1 ⇒ 先撞「顶层键不允许缩进」（既有行为；行号是 0 基下标，见执行日志）
+    expect(() => parseWorkflowYaml(yaml)).toThrow(bodyAfterLineNo(W().parseTopIndent));
   });
 
   it('空 YAML / 仅注释 → 抛错', () => {
-    expect(() => parseWorkflowYaml('')).toThrow('为空');
-    expect(() => parseWorkflowYaml('# 注释')).toThrow('为空');
+    expect(() => parseWorkflowYaml('')).toThrow(W().parseEmptyYaml);
+    expect(() => parseWorkflowYaml('# 注释')).toThrow(W().parseEmptyYaml);
   });
 
   it('工作流名校验：非法字符拒绝', () => {
     expect(() =>
       parseWorkflowYaml('name: "bad name"\nsteps:\n  - name: a\n    run: echo a'),
-    ).toThrow('工作流名');
+    ).toThrow(W().wfNamePattern);
   });
 });
 

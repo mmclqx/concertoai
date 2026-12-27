@@ -25,12 +25,33 @@ import {
   formatAgentListWithLatest,
   parseAgentCommand,
 } from '../../src/cli/slash/agent';
+import { fmt, setLocale, t } from '../../src/i18n';
 import type { InstalledAgent, InstallResult, MarketRegistry } from '../../src/market';
 import type { SkillLoader } from '../../src/skill/loader';
+
+/**
+ * v5.9 T1.3 同源：断言读词典（`A()` 先例见 `tests/ui/approval-modal.test.tsx`），文案改词才跟着走。
+ */
+const A = () => t().slashAgent;
+/**
+ * 模板在指定占位符**之前**的前缀（其余占位符已填）。
+ *
+ * 用法两类：① 逐条列表（`{lines}`）内容不可预知 ⇒ 只断言开头那段；
+ * ② 负向断言（`not.toContain(prefixBefore(updatableStatus,'version',{}))`）=「没打上可更新标记」。
+ */
+function prefixBefore(
+  template: string,
+  key: string,
+  params: Record<string, string | number> = {},
+): string {
+  const marker = '\u0000MARK\u0000';
+  return fmt(template, { ...params, [key]: marker }).split(marker)[0] as string;
+}
 
 // promote 命令层会真实落盘（promoteSkill 内部 mkdirSync），仅该组用例使用临时目录。
 let promoteTmp: string;
 beforeEach(() => {
+  setLocale('zh'); // v5.9 T1.3：locale 复位（承重点 —— 删这行 ⇒ 下列同源断言在全量里会跟着上一文件的语言）
   promoteTmp = mkdtempSync(path.join(os.tmpdir(), 'concertoai-promote-'));
 });
 afterEach(() => {
@@ -129,7 +150,7 @@ describe('parseAgentCommand', () => {
     const result = parseAgentCommand('/agent install');
     expect(result).not.toBeNull();
     if (result !== null && 'message' in result) {
-      expect(result.message).toContain('用法');
+      expect(result.message).toContain(A().usageInstall);
     }
   });
 
@@ -144,7 +165,7 @@ describe('parseAgentCommand', () => {
     const result = parseAgentCommand('/agent promote');
     expect(result).not.toBeNull();
     if (result !== null && 'message' in result) {
-      expect(result.message).toContain('用法');
+      expect(result.message).toContain(A().usagePromote);
     }
   });
 
@@ -167,7 +188,7 @@ describe('parseAgentCommand', () => {
     const result = parseAgentCommand('/agent foo');
     expect(result).not.toBeNull();
     if (result !== null && 'message' in result) {
-      expect(result.message).toContain('未知子命令');
+      expect(result.message).toContain(fmt(A().unknownSubcommand, { rest: 'foo' }));
     }
   });
 
@@ -194,24 +215,27 @@ describe('executeAgentCommand（/agent list）', () => {
     expect(content).toContain('qa');
     expect(content).toContain('read_file');
     expect(content).toContain('edit_file');
-    expect(content).toContain('已安装外部 Agent：无');
+    expect(content).toContain(A().listInstalledNone);
   });
 
   it('有已安装 Agent 时同时展示内置 + 已安装', () => {
     const deps = makeDeps();
     installerMock(deps).listInstalled.mockReturnValue([makeInstalled('my-agent')]);
     const content = formatAgentList(deps);
-    expect(content).toContain('内置 4 个');
-    expect(content).toContain('已安装外部 Agent（1 个）');
+    expect(content).toContain(fmt(A().listBuiltinSection, { count: 4, lines: '' }));
+    expect(content).toContain(fmt(A().listInstalledSection, { count: 1, lines: '' }));
     expect(content).toContain('my-agent');
     expect(content).toContain('1.0.0');
   });
 
   it('unknown 子命令直接回显提示', () => {
     const deps = makeDeps();
-    const result = executeAgentCommand({ type: 'unknown', message: '未知子命令: foo' }, deps);
+    const result = executeAgentCommand(
+      { type: 'unknown', message: fmt(A().unknownSubcommand, { rest: 'foo' }) },
+      deps,
+    );
     expect(result.handled).toBe(true);
-    expect(result.message?.content).toContain('未知子命令');
+    expect(result.message?.content).toContain(fmt(A().unknownSubcommand, { rest: 'foo' }));
   });
 });
 
@@ -238,7 +262,7 @@ describe('executeAgentMarketCommand（/agent install）', () => {
     const result = await executeAgentMarketCommand({ type: 'install', name: 'my-agent' }, deps);
     expect(result.handled).toBe(true);
     expect(result.message?.content).toContain('❌');
-    expect(result.message?.content).toContain('无法访问');
+    expect(result.message?.content).toContain(A().registryUnreachable);
   });
 
   it('注册表未找到 → 提示可用 Agent', async () => {
@@ -294,8 +318,8 @@ describe('executeAgentMarketCommand（/agent remove）', () => {
     const deps = makeDeps();
     const result = await executeAgentMarketCommand({ type: 'remove', name: 'coder' }, deps);
     expect(result.handled).toBe(true);
-    expect(result.message?.content).toContain('内置');
-    expect(result.message?.content).toContain('不可卸载');
+    expect(result.message?.content).toContain(fmt(A().removeBuiltin, { name: 'coder' }));
+    expect(result.message?.content).not.toContain(prefixBefore(A().removeOk, 'name'));
     expect(installerMock(deps).remove).not.toHaveBeenCalled();
   });
 
@@ -304,7 +328,7 @@ describe('executeAgentMarketCommand（/agent remove）', () => {
     installerMock(deps).remove.mockReturnValue(false);
     const result = await executeAgentMarketCommand({ type: 'remove', name: 'no-such' }, deps);
     expect(result.handled).toBe(true);
-    expect(result.message?.content).toContain('未安装');
+    expect(result.message?.content).toContain(fmt(A().removeNotInstalled, { name: 'no-such' }));
   });
 });
 
@@ -336,14 +360,14 @@ describe('executeAgentMarketCommand（/agent update）', () => {
     });
     const result = await executeAgentMarketCommand({ type: 'update', name: 'my-agent' }, deps);
     expect(result.handled).toBe(true);
-    expect(result.message?.content).toContain('已是最新');
+    expect(result.message?.content).toContain(fmt(A().updateUpToDate, { name: 'my-agent' }));
   });
 
   it('无参数：注册表不可达 → 中文提示', async () => {
     const deps = makeDeps({ fetchRegistry: async () => null });
     const result = await executeAgentMarketCommand({ type: 'update' }, deps);
     expect(result.handled).toBe(true);
-    expect(result.message?.content).toContain('无法访问');
+    expect(result.message?.content).toContain(A().registryUnreachable);
   });
 
   it('无参数：列出所有可更新 Agent（版本落后对比）', async () => {
@@ -385,7 +409,7 @@ describe('executeAgentMarketCommand（/agent update）', () => {
     const result = await executeAgentMarketCommand({ type: 'update' }, deps);
     expect(result.handled).toBe(true);
     const content = result.message?.content ?? '';
-    expect(content).toContain('可更新');
+    expect(content).toContain(prefixBefore(A().updateListAvailable, 'lines', { count: 1 }));
     expect(content).toContain('my-agent');
     expect(content).toContain('1.0.0 → 2.0.0');
     expect(content).not.toContain('new-agent');
@@ -416,7 +440,7 @@ describe('executeAgentMarketCommand（/agent update）', () => {
     installerMock(deps).listInstalled.mockReturnValue([makeInstalled('my-agent', '1.0.0')]);
     const result = await executeAgentMarketCommand({ type: 'update' }, deps);
     expect(result.handled).toBe(true);
-    expect(result.message?.content).toContain('均是最新版本');
+    expect(result.message?.content).toContain(A().updateListUpToDate);
   });
 });
 
@@ -438,7 +462,7 @@ describe('executeAgentMarketCommand（/agent update --all）', () => {
     const result = await executeAgentMarketCommand({ type: 'update', all: true }, deps);
     expect(result.handled).toBe(true);
     const content = result.message?.content ?? '';
-    expect(content).toContain('批量更新完成');
+    expect(content).toContain(prefixBefore(A().updateAllDone, 'lines', { count: 1 }));
     expect(content).toContain('my-agent');
     expect(content).toContain('1.0.0 → 2.0.0');
     expect(installerMock(deps).install).toHaveBeenCalledTimes(1);
@@ -455,7 +479,7 @@ describe('executeAgentMarketCommand（/agent update --all）', () => {
     installerMock(deps).listInstalled.mockReturnValue([makeInstalled('my-agent', '1.0.0')]);
     const result = await executeAgentMarketCommand({ type: 'update', all: true }, deps);
     expect(result.handled).toBe(true);
-    expect(result.message?.content).toContain('均是最新版本');
+    expect(result.message?.content).toContain(A().updateAllUpToDate);
     expect(installerMock(deps).install).not.toHaveBeenCalled();
   });
 
@@ -464,7 +488,7 @@ describe('executeAgentMarketCommand（/agent update --all）', () => {
     installerMock(deps).listInstalled.mockReturnValue([makeInstalled('my-agent', '1.0.0')]);
     const result = await executeAgentMarketCommand({ type: 'update', all: true }, deps);
     expect(result.handled).toBe(true);
-    expect(result.message?.content).toContain('无法访问');
+    expect(result.message?.content).toContain(A().registryUnreachable);
     expect(installerMock(deps).install).not.toHaveBeenCalled();
   });
 
@@ -488,7 +512,7 @@ describe('executeAgentMarketCommand（/agent update --all）', () => {
     const result = await executeAgentMarketCommand({ type: 'update', all: true }, deps);
     expect(result.handled).toBe(true);
     const content = result.message?.content ?? '';
-    expect(content).toContain('批量更新完成（2 个可更新）');
+    expect(content).toContain(prefixBefore(A().updateAllDone, 'lines', { count: 2 }));
     expect(content).toContain('my-agent');
     expect(content).toContain('other');
     expect(installerMock(deps).install).toHaveBeenCalledTimes(2);
@@ -507,7 +531,7 @@ describe('executeAgentMarketCommand（/agent list 版本对比）', () => {
     expect(result.handled).toBe(true);
     const content = result.message?.content ?? '';
     expect(content).toContain('my-agent');
-    expect(content).toContain('↑ 可更新到 2.0.0');
+    expect(content).toContain(fmt(A().updatableStatus, { version: '2.0.0' }));
   });
 
   it('注册表可达：已安装最新 → 「最新」标注', async () => {
@@ -518,8 +542,8 @@ describe('executeAgentMarketCommand（/agent list 版本对比）', () => {
     const result = await executeAgentMarketCommand({ type: 'list' }, deps);
     expect(result.handled).toBe(true);
     const content = result.message?.content ?? '';
-    expect(content).toContain('最新');
-    expect(content).not.toContain('可更新');
+    expect(content).toContain(A().latestStatus);
+    expect(content).not.toContain(prefixBefore(A().updatableStatus, 'version'));
   });
 
   it('注册表不可达：降级为同步列表（无版本对比，不阻塞）', async () => {
@@ -529,8 +553,8 @@ describe('executeAgentMarketCommand（/agent list 版本对比）', () => {
     expect(result.handled).toBe(true);
     const content = result.message?.content ?? '';
     expect(content).toContain('my-agent');
-    expect(content).toContain('已安装外部 Agent（1 个）');
-    expect(content).not.toContain('可更新');
+    expect(content).toContain(fmt(A().listInstalledSection, { count: 1, lines: '' }));
+    expect(content).not.toContain(prefixBefore(A().updatableStatus, 'version'));
   });
 
   it('formatAgentListWithLatest：注册表中下架 Agent 不标注（维持原样）', () => {
@@ -541,8 +565,8 @@ describe('executeAgentMarketCommand（/agent list 版本对比）', () => {
       makeRegistry([{ name: 'other', version: '2.0.0' }]),
     );
     expect(content).toContain('legacy');
-    expect(content).not.toContain('可更新');
-    expect(content).not.toContain('最新');
+    expect(content).not.toContain(prefixBefore(A().updatableStatus, 'version'));
+    expect(content).not.toContain(A().latestStatus);
   });
 });
 
@@ -556,7 +580,7 @@ describe('executeAgentMarketCommand（/agent promote）', () => {
       deps,
     );
     expect(result.handled).toBe(true);
-    expect(result.message?.content).toContain('技能加载器不可用');
+    expect(result.message?.content).toContain(A().promoteNoLoader);
   });
 
   it('promote 成功 → ✅ 提示 + 注册 AgentRegistry', async () => {

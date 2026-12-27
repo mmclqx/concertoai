@@ -3,10 +3,19 @@
  */
 
 import { render } from 'ink-testing-library';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { fmt, setLocale, t } from '../../src/i18n';
 import type { ReviewDimension, ReviewIssue, ReviewReport } from '../../src/reviewer/types';
 import { ReviewReportView } from '../../src/ui/ReviewReport';
+
+/** v5.9 T1.3 同源：断言读词典（`A()` 先例见 `tests/ui/approval-modal.test.tsx`）。 */
+const A = () => t().reviewer;
+
+beforeEach(() => {
+  // v5.9 T1.3：locale 复位（承重点 —— 删这行 ⇒ 同源断言在全量里跟随上一文件的语言）
+  setLocale('zh');
+});
 
 describe('ReviewReportView 修复结果区块（v4.0 M1 T1.4）', () => {
   it('fixResult 存在 → 渲染三分类统计与逐条结果', () => {
@@ -34,9 +43,9 @@ describe('ReviewReportView 修复结果区块（v4.0 M1 T1.4）', () => {
     };
     const { lastFrame, unmount } = render(<ReviewReportView report={report} />);
     const frame = lastFrame();
-    expect(frame).toContain('修复结果');
-    expect(frame).toContain('已修复 1 个');
-    expect(frame).toContain('需人工处理 1 个');
+    expect(frame).toContain(A().fixResultTitle);
+    // fixResultLine 是一条带插值的整句 ⇒ 断言整句（zh 逐字与 v4.0 一致）
+    expect(frame).toContain(fmt(A().fixResultLine, { fixed: 1, manual: 1, rolledBack: 0 }));
     expect(frame).toContain('src/a.ts');
     expect(frame).toContain('src/b.ts');
     expect(frame).toContain('复杂问题，需人工判断');
@@ -45,7 +54,7 @@ describe('ReviewReportView 修复结果区块（v4.0 M1 T1.4）', () => {
 
   it('无 fixResult → 不渲染修复结果区块（回归）', () => {
     const { lastFrame, unmount } = render(<ReviewReportView report={makeReport([])} />);
-    expect(lastFrame()).not.toContain('修复结果');
+    expect(lastFrame()).not.toContain(A().fixResultTitle);
     unmount();
   });
 });
