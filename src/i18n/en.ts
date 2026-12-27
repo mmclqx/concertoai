@@ -752,6 +752,99 @@ export const en = {
     usage: 'Usage: /metrics on | /metrics off | /metrics status | /metrics clear',
     unknownAction: 'Unknown metrics subcommand: {action} (supported: on / off / status / clear)',
   },
+  // v5.9 T1.2: multi-account commands (concertoai login / logout / whoami / account list|switch)
+  accountCmd: {
+    nonTtyPrompt:
+      'An interactive terminal is required to enter the API key; for non-interactive use, pass --key <key>.',
+    apikeyPrompt: 'Enter the API key for {name} (input hidden): ',
+    emptyKey: '❌ API key cannot be empty.',
+    overwritePrompt: 'Account {name} already exists. Overwrite the stored key? (y/N): ',
+    cancelNotOverwritten: 'Cancelled; the key was not overwritten.',
+    overwritten: '✅ Account {name} overwritten ({mask})',
+    loggedIn: '✅ Account {name} logged in ({mask})',
+    notRegistered: 'Account {name} is not registered.',
+    loggedOutPurged: '🗑️ Account {name} logged out and its account file deleted (--purge).',
+    loggedOutKept: '👋 Account {name} logged out (account file kept; add --purge to delete it).',
+    whoamiNone: 'Not logged in to any account (no active). Run `concertoai login <name>`.',
+    whoamiActive: 'Current account: {name} ({mask})',
+    whoamiMissing:
+      'Current account pointer: {name} (account config missing; log in again: concertoai login {name})',
+    listEmpty: 'No accounts logged in.',
+    listHeader: 'Logged-in accounts:',
+    listActive: '  {name} ★ (current)',
+    listActiveMissing: '  {name} ★ (current, but its account file is missing)',
+    switchNotLoggedIn: '❌ Account {name} is not logged in. Run `concertoai login {name}` first.',
+    switched: '✅ Switched to account {name}',
+  },
+  // v5.9 T1.2: `concertoai project` command group (add / list / remove / info / switch)
+  projectCmd: {
+    switchNotRegistered:
+      '❌ Project {name} is not registered. Register it first with `concertoai project add {name} <path>`.',
+    switched: '✅ Switched to project {name} ({path})',
+    switchHint:
+      'Note: start chat via `concertoai -p <name>` or after `cd` into the project directory, so the project-level whitelist / MCP config is loaded.',
+    addAlreadyExists: '❌ Project {name} is already registered; it cannot be added twice.',
+    addFailed: '❌ Registration failed: {message}',
+    added: '✅ Project {name} registered ({path})',
+    listEmpty: 'No registered projects.',
+    listHeader: 'Registered projects:',
+    colName: 'Name',
+    colPath: 'Path',
+    colAddedAt: 'Registered at',
+    currentMark: '{name} ★ (current)',
+    notRegistered: 'Project {name} is not registered.',
+    removed: '🗑️ Project {name} removed.',
+    infoTitle: 'Project: {name}',
+    infoPath: 'Path: {path}',
+    infoAddedAt: 'Registered at: {time}',
+    infoWhitelist: 'Whitelist: {value}',
+    infoMcpServers: 'MCP servers: {value}',
+    unsetGlobal: '(not set, using global)',
+  },
+  // v5.9 T1.2: `/agent` slash command (src/cli/slash/agent.ts)
+  slashAgent: {
+    usageInstall: 'Usage: /agent install <name> — install an Agent from the marketplace',
+    usageRemove: 'Usage: /agent remove <name> — uninstall an installed Agent',
+    usagePromote: 'Usage: /agent promote <skill> — promote a skill to an Agent',
+    usageUpdate:
+      'Usage: /agent update [name | --all] — update the named Agent or batch-update all of them',
+    unknownSubcommand:
+      'Unknown subcommand: {rest}. Available: /agent list | install <name> | remove <name> | promote <skill> | update [name | --all]',
+    installOk:
+      '✅ Agent {name} installed (version {version})!\n\nRun /agent list to view it; /agent remove {name} uninstalls it.',
+    removeBuiltin:
+      '❌ {name} is a built-in Agent shipped with ConcertoAI and cannot be uninstalled.',
+    removeNotInstalled:
+      '❌ Agent {name} is not installed (use /agent list to see installed Agents).',
+    removeOk: '🗑️ Agent {name} uninstalled.',
+    registryUnreachable: '❌ Cannot reach the Agent registry; check your network connection.',
+    updateAllUpToDate: '✅ All installed Agents are already up to date; nothing to batch-update.',
+    updateAllItemUpToDate: '- ⏭️ **{name}** is already up to date',
+    updateAllDone: '📦 Batch update finished ({count} updatable):\n\n{lines}',
+    updateOk: '✅ Agent {name} updated to {version} ({action}).',
+    updateUpToDate: '✅ Agent {name} is already up to date; no update needed.',
+    updateListUpToDate: '✅ All installed Agents are already up to date.',
+    updateListAvailable:
+      '📦 Updatable Agents ({count}):\n\n{lines}\n\nUse /agent update <name> to update.',
+    promoteNoLoader:
+      '❌ Skill loader unavailable; cannot run promote (start ConcertoAI through chat).',
+    promoteOk:
+      '✅ Skill {name} promoted to an Agent (version {version})!\n\nGenerated at: {dir}\nRun /agent list to view it; the original skill is kept (/skill {name} still works).',
+    builtinItem: '- **{name}** {version} — {description} [permissions: {perms}]',
+    listBuiltinSection: '📋 Agent team ({count} built-in):\n\n{lines}',
+    listInstalledSection: '📦 Installed external Agents ({count}):\n\n{lines}',
+    listInstalledNone:
+      '📦 Installed external Agents: none (use /agent install <name> to install from the marketplace)',
+    listHint:
+      'Note: built-in Agents ship with ConcertoAI; external Agents come from the marketplace and are fail-closed on permissions (undeclared tools are always denied).',
+    updatableStatus: ' (↑ updatable to {version})',
+    latestStatus: ' (up to date)',
+    installedItemWithLatest:
+      '- **{name}** {version}{status} — [permissions: {perms}] (installed at {time})',
+    installedItem: '- **{name}** {version} — [permissions: {perms}] (installed at {time})',
+    listHintWithUpdateAll:
+      'Note: built-in Agents ship with ConcertoAI; external Agents come from the marketplace and are fail-closed on permissions (undeclared tools are always denied). Use /agent update --all to batch-update.',
+  },
   // v5.0 T21: `doctor --metrics` summary (last 100 entries; no data means no data, not a wall of 0%)
   metrics: {
     title: 'Local experience metrics',
@@ -933,6 +1026,29 @@ export const en = {
     actionError: 'retry later; if it persists, run concertoai doctor to check the environment',
     // v5.0 K7: three-state auto-test line ("no script" is not "tests failed")
     testNotRunNoScript: 'not run (project has no verify script)',
+    // v5.9 T1.2: ReviewReportView (TUI report card of /review) — titles / sections / counts (`{total}`, never a hard-coded 9)
+    reportTitle: '📋 Reviewer Agent Review Report',
+    reportScope: 'Scope: {scope}',
+    reportTime: 'Reviewed at: {time}',
+    reportTestLine: 'Automated tests: {status}',
+    reportSeverityLine:
+      'Severity: 🔴 critical × {critical} · 🟡 medium × {medium} · 🟢 suggestion × {suggestion}',
+    reportIncomplete: '⚠️ Review incomplete ({done}/{total} dimensions reviewed)',
+    reportIncompleteHint:
+      'This does NOT mean "no problems" — the dimensions below were not reviewed. Fix the cause and re-run.',
+    reportIncompleteItem: '• {dimensions}: {reason} ({detail})',
+    reportNoIssuesIncomplete:
+      '⚠️ No issues were found, but the review is incomplete (see above); do not treat this as "code is fine".',
+    reportClean: '✅ No obvious issues found; code quality looks good.',
+    reportCriticalTitle: '🔴 Critical issues ({count})',
+    reportMediumTitle: '🟡 Medium issues ({count})',
+    reportSuggestionTitle: '🟢 Suggestions ({count})',
+    reportSummaryTitle: '📊 Dimension summary',
+    // TUI per-item fix result: `fixed` reuses fixItemFixed; rolledback / manual use reportFixItem
+    // (deliberately NOT reusing fixItemRolledBack / fixItemManual — their zh text differs from what
+    //  the TUI renders today, so reusing them would change the zh screen output)
+    reportFixItem: '{icon} {location} — {title}{reason}',
+    reportFixItemReason: ' ({reason})',
   },
   workflow: {
     // v4.0 M2 T2.6: workflow copy (concertoai workflow + /workflow)
@@ -1007,6 +1123,38 @@ export const en = {
     inferFound: 'Possible dependencies detected between steps:',
     inferPrompt: 'Add these depends edges? (y/N): ',
     inferSkipped: 'Dependency inference skipped (config unchanged)',
+    // v5.9 T1.2: parser.ts — schema validation messages (zod schema built inside parseWorkflowYaml, never at module scope)
+    stepNameRequired: 'Step name cannot be empty',
+    stepRunRequired: 'run command cannot be empty',
+    wfNameRequired: 'Workflow name cannot be empty',
+    wfNamePattern: 'Workflow name may only contain letters, digits, underscores and hyphens',
+    stepsRequired: 'At least one step is required',
+    // v5.9 T1.2: parser.ts — YAML subset parse errors (`Line {line}: …`)
+    parseEmptyYaml: 'Workflow YAML is empty',
+    parseTopIndent: 'Line {line}: top-level keys must not be indented',
+    parseTopKeyValue: 'Line {line}: cannot parse top-level key/value pair',
+    parseTopKeyMissingValue: 'Line {line}: top-level key {key} has no value',
+    parseVersionNumber: 'Line {line}: version must be a number',
+    parseUnknownTopKey: 'Line {line}: unknown top-level key {key}',
+    parseMissingSteps: 'Workflow is missing a steps list',
+    parseValidationFailed: 'Workflow validation failed ({detail})',
+    parseStepIndent:
+      'Line {line}: steps list items must start with "- " and use consistent indentation',
+    parseStepNameFirst: 'Line {line}: step list item must start with "- name: <name>"',
+    parseStepFieldIndent: 'Line {line}: step fields have inconsistent indentation',
+    parseStepFieldUnparsable: 'Line {line}: cannot parse step field',
+    parseFieldMustBeList: 'Line {line}: {key} must be a list (the next line starts with "- ")',
+    parseStepFieldMissingValue: 'Line {line}: step field {key} has no value',
+    parseRetryNumber: 'Line {line}: retry must be a number',
+    parseListItemIndent:
+      'Line {line}: list items must start with "- " and use consistent indentation',
+    parseListItemEmpty: 'Line {line}: list item cannot be empty',
+    // v5.9 T1.2: parser.ts — dependency inference reasons (the rule table stores a stable key; t() is read at use site)
+    inferReasonPublishBuild: 'publishing usually needs a build first',
+    inferReasonTestBuild: 'tests usually need a build first',
+    inferReasonTypecheckLint: 'lint and typecheck usually go together (lint, then typecheck)',
+    inferReasonTypecheckBuild: 'typecheck usually needs a build first',
+    inferReasonBuildLint: 'build usually needs lint to pass first',
   },
   plugin: {
     // v4.0 M4 T4.1~T4.5: plugin marketplace copy (concertoai plugin + /plugin)

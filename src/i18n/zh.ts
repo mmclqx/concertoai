@@ -716,6 +716,91 @@ export const zh = {
     usage: '用法：/metrics on | /metrics off | /metrics status | /metrics clear',
     unknownAction: '未知 metrics 子命令：{action}（支持 on / off / status / clear）',
   },
+  // v5.9 T1.2：多账号命令（concertoai login / logout / whoami / account list|switch）
+  accountCmd: {
+    nonTtyPrompt: '需要交互式终端输入 API Key；非交互场景请用 --key <key>。',
+    apikeyPrompt: '请输入 {name} 的 API Key（输入不回显）: ',
+    emptyKey: '❌ API Key 不能为空。',
+    overwritePrompt: '账号 {name} 已存在，覆盖原 Key？(y/N): ',
+    cancelNotOverwritten: '已取消，未覆盖。',
+    overwritten: '✅ 账号 {name} 已覆盖（{mask}）',
+    loggedIn: '✅ 账号 {name} 已登录（{mask}）',
+    notRegistered: '账号 {name} 未注册。',
+    loggedOutPurged: '🗑️ 账号 {name} 已登出并删除账号文件（--purge）。',
+    loggedOutKept: '👋 账号 {name} 已登出（账号文件保留；如需删除请加 --purge）。',
+    whoamiNone: '当前未登录任何账号（无 active）。请运行 `concertoai login <name>`。',
+    whoamiActive: '当前账号: {name}（{mask}）',
+    whoamiMissing: '当前账号指针: {name}（账号配置缺失，请重新登录：concertoai login {name}）',
+    listEmpty: '暂无已登录账号。',
+    listHeader: '已登录账号：',
+    listActive: '  {name} ★（当前）',
+    listActiveMissing: '  {name} ★（当前，但账号文件缺失）',
+    switchNotLoggedIn: '❌ 账号 {name} 未登录。请先运行 `concertoai login {name}`。',
+    switched: '✅ 已切换到账号 {name}',
+  },
+  // v5.9 T1.2：`concertoai project` 命令组（add / list / remove / info / switch）
+  projectCmd: {
+    switchNotRegistered:
+      '❌ 项目 {name} 未注册。请先运行 `concertoai project add {name} <path>` 注册。',
+    switched: '✅ 已切换到项目 {name}（{path}）',
+    switchHint:
+      '提示：后续请用 `concertoai -p <name>` 或 `cd` 到该项目目录后启动 chat，以加载项目级白名单/MCP 配置。',
+    addAlreadyExists: '❌ 项目 {name} 已注册，无法重复添加。',
+    addFailed: '❌ 注册失败：{message}',
+    added: '✅ 项目 {name} 已注册（{path}）',
+    listEmpty: '暂无已注册项目。',
+    listHeader: '已注册项目：',
+    colName: '名称',
+    colPath: '路径',
+    colAddedAt: '注册时间',
+    currentMark: '{name} ★（当前）',
+    notRegistered: '项目 {name} 未注册。',
+    removed: '🗑️ 项目 {name} 已卸载。',
+    infoTitle: '项目：{name}',
+    infoPath: '路径：{path}',
+    infoAddedAt: '注册时间：{time}',
+    infoWhitelist: '白名单：{value}',
+    infoMcpServers: 'MCP 服务：{value}',
+    unsetGlobal: '（未设置，使用全局）',
+  },
+  // v5.9 T1.2：`/agent` 斜杠命令（src/cli/slash/agent.ts）
+  slashAgent: {
+    usageInstall: '用法: /agent install <name> — 从市场安装 Agent',
+    usageRemove: '用法: /agent remove <name> — 卸载已安装 Agent',
+    usagePromote: '用法: /agent promote <skill> — 将技能升级为 Agent',
+    usageUpdate: '用法: /agent update [name | --all] — 更新指定 Agent 或批量更新全部',
+    unknownSubcommand:
+      '未知子命令: {rest}。可用: /agent list | install <name> | remove <name> | promote <skill> | update [name | --all]',
+    installOk:
+      '✅ Agent {name} 安装成功（版本 {version}）！\n\n使用 /agent list 查看，/agent remove {name} 可卸载。',
+    removeBuiltin: '❌ {name} 是内置 Agent，已随 ConcertoAI 分发，不可卸载。',
+    removeNotInstalled: '❌ Agent {name} 未安装（使用 /agent list 查看已安装 Agent）。',
+    removeOk: '🗑️ Agent {name} 已卸载。',
+    registryUnreachable: '❌ 无法访问 Agent 注册表，请检查网络连接。',
+    updateAllUpToDate: '✅ 所有已安装 Agent 均是最新版本，无需批量更新。',
+    updateAllItemUpToDate: '- ⏭️ **{name}** 已是最新版本',
+    updateAllDone: '📦 批量更新完成（{count} 个可更新）：\n\n{lines}',
+    updateOk: '✅ Agent {name} 已更新到 {version}（{action}）。',
+    updateUpToDate: '✅ Agent {name} 已是最新版本，无需更新。',
+    updateListUpToDate: '✅ 所有已安装 Agent 均是最新版本。',
+    updateListAvailable:
+      '📦 可更新 Agent（{count} 个）：\n\n{lines}\n\n使用 /agent update <name> 更新。',
+    promoteNoLoader: '❌ 技能加载器不可用，无法执行 promote（请通过对话启动 ConcertoAI）。',
+    promoteOk:
+      '✅ 技能 {name} 已升级为 Agent（版本 {version}）！\n\n生成位置：{dir}\n使用 /agent list 查看，原技能仍保留（/skill {name} 可继续调用）。',
+    builtinItem: '- **{name}** {version} — {description} [权限: {perms}]',
+    listBuiltinSection: '📋 Agent 团队（内置 {count} 个）：\n\n{lines}',
+    listInstalledSection: '📦 已安装外部 Agent（{count} 个）：\n\n{lines}',
+    listInstalledNone: '📦 已安装外部 Agent：无（使用 /agent install <name> 从市场安装）',
+    listHint:
+      '提示：内置 Agent 随 ConcertoAI 分发；外部 Agent 经市场安装，权限 fail-closed（未声明工具一律拒绝）。',
+    updatableStatus: '（↑ 可更新到 {version}）',
+    latestStatus: '（最新）',
+    installedItemWithLatest: '- **{name}** {version}{status} — [权限: {perms}]（安装于 {time}）',
+    installedItem: '- **{name}** {version} — [权限: {perms}]（安装于 {time}）',
+    listHintWithUpdateAll:
+      '提示：内置 Agent 随 ConcertoAI 分发；外部 Agent 经市场安装，权限 fail-closed（未声明工具一律拒绝）。使用 /agent update --all 可批量更新。',
+  },
   // v5.0 T21：`doctor --metrics` 汇总（近 100 条；没数据就说没数据，不打印一堆 0%）
   metrics: {
     title: '本地体验指标',
@@ -890,6 +975,27 @@ export const zh = {
     actionError: '稍后重试；持续失败请运行 concertoai doctor 排查环境',
     // v5.0 K7：自动测试三态（「没脚本」不等于「测试挂了」）
     testNotRunNoScript: '未运行（项目未定义 verify 脚本）',
+    // v5.9 T1.2：ReviewReportView（/review 的 TUI 报告卡）—— 标题 / 分段 / 计数（`{total}` 不写死 9）
+    reportTitle: '📋 Reviewer Agent 审查报告',
+    reportScope: '审查范围：{scope}',
+    reportTime: '审查时间：{time}',
+    reportTestLine: '自动测试：{status}',
+    reportSeverityLine:
+      '严重程度：🔴 严重 × {critical} · 🟡 中等 × {medium} · 🟢 建议 × {suggestion}',
+    reportIncomplete: '⚠️ 本次审查未完成（{done}/{total} 维已审）',
+    reportIncompleteHint: '这不是「没问题」——下面这些维度没有审到，请先解决原因再重跑。',
+    reportIncompleteItem: '• {dimensions}：{reason}（{detail}）',
+    reportNoIssuesIncomplete: '⚠️ 本次没有发现问题，但审查未完成（见上），不能当作「代码没问题」。',
+    reportClean: '✅ 未发现明显问题，代码质量良好。',
+    reportCriticalTitle: '🔴 严重问题（{count}）',
+    reportMediumTitle: '🟡 中等问题（{count}）',
+    reportSuggestionTitle: '🟢 改进建议（{count}）',
+    reportSummaryTitle: '📊 维度汇总',
+    // TUI 逐条修复结果：fixed 复用 fixItemFixed；rolledback / manual 用 reportFixItem
+    // （**没有**复用 fixItemRolledBack / fixItemManual —— 那两条的 zh 文案与 TUI 现渲染不同：
+    //  多「已自动撤销：」前缀 / reason 缺省时会补「需人工处理」⇒ 复用会改变 zh 屏上输出）
+    reportFixItem: '{icon} {location} — {title}{reason}',
+    reportFixItemReason: '（{reason}）',
   },
   workflow: {
     // v4.0 M2 T2.6：工作流文案（concertoai workflow + /workflow）
@@ -960,6 +1066,36 @@ export const zh = {
     inferFound: '检测到步骤间可能存在依赖关系：',
     inferPrompt: '是否添加这些 depends 依赖? (y/N): ',
     inferSkipped: '已跳过依赖推断（保持原配置）',
+    // v5.9 T1.2：parser.ts —— schema 校验消息（zod 在 parseWorkflowYaml 内按需建 schema，不进模块级常量）
+    stepNameRequired: '步骤名不能为空',
+    stepRunRequired: 'run 命令不能为空',
+    wfNameRequired: '工作流名不能为空',
+    wfNamePattern: '工作流名仅允许字母/数字/下划线/连字符',
+    stepsRequired: '至少需要一个步骤',
+    // v5.9 T1.2：parser.ts —— YAML 子集解析报错（`第 {line} 行：…`）
+    parseEmptyYaml: '工作流 YAML 为空',
+    parseTopIndent: '第 {line} 行：顶层键不允许缩进',
+    parseTopKeyValue: '第 {line} 行：无法解析的顶层键值对',
+    parseTopKeyMissingValue: '第 {line} 行：顶层键 {key} 缺少值',
+    parseVersionNumber: '第 {line} 行：version 必须为数字',
+    parseUnknownTopKey: '第 {line} 行：未知顶层键 {key}',
+    parseMissingSteps: '工作流缺少 steps 列表',
+    parseValidationFailed: '工作流校验失败（{detail}）',
+    parseStepIndent: '第 {line} 行：steps 列表项必须以 "- " 开头且缩进一致',
+    parseStepNameFirst: '第 {line} 行：步骤列表项必须以 "- name: <名称>" 开头',
+    parseStepFieldIndent: '第 {line} 行：步骤字段缩进不一致',
+    parseStepFieldUnparsable: '第 {line} 行：无法解析的步骤字段',
+    parseFieldMustBeList: '第 {line} 行：{key} 必须是列表（下一行以 "- " 开头）',
+    parseStepFieldMissingValue: '第 {line} 行：步骤字段 {key} 缺少值',
+    parseRetryNumber: '第 {line} 行：retry 必须为数字',
+    parseListItemIndent: '第 {line} 行：列表项必须以 "- " 开头且缩进一致',
+    parseListItemEmpty: '第 {line} 行：列表项不能为空',
+    // v5.9 T1.2：parser.ts —— 依赖推断 reason（规则表只存稳定键名，消费处取 t()）
+    inferReasonPublishBuild: 'publish 前通常需要先 build',
+    inferReasonTestBuild: 'test 前通常需要先 build',
+    inferReasonTypecheckLint: 'lint 与 typecheck 通常一起做（先 lint 后 typecheck）',
+    inferReasonTypecheckBuild: 'typecheck 前通常需要先 build',
+    inferReasonBuildLint: 'build 前通常需要先通过 lint',
   },
   plugin: {
     // v4.0 M4 T4.1~T4.5：插件市场文案（concertoai plugin + /plugin）

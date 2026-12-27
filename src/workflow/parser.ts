@@ -9,30 +9,39 @@
 
 import { z } from 'zod';
 
+import { fmt, t } from '../i18n';
 import { hasDependencyPath } from '../orchestrator/scheduler';
 import type { InferredDependency, Workflow, WorkflowStep } from './types';
 
 // ── zod schema（T2.2 校验）──────────────────────────────────
 
-const stepSchema = z.object({
-  name: z.string().min(1, '步骤名不能为空'),
-  run: z.string().min(1, 'run 命令不能为空'),
-  depends: z.array(z.string().min(1)).optional(),
-  retry: z.number().int().min(0).max(10).optional(),
-  require: z.enum(['none', 'approval']).optional(),
-  files: z.array(z.string().min(1)).optional(),
-  description: z.string().optional(),
-});
+/**
+ * 建 zod schema。v5.9 T1.2：文案走 `t().workflow.*` ⇒ **必须在函数里按需建**
+ * （模块级常量只在 import 时求值一次、`setLocale` 之后不跟随）。
+ */
+function buildSchemas() {
+  const stepSchema = z.object({
+    name: z.string().min(1, t().workflow.stepNameRequired),
+    run: z.string().min(1, t().workflow.stepRunRequired),
+    depends: z.array(z.string().min(1)).optional(),
+    retry: z.number().int().min(0).max(10).optional(),
+    require: z.enum(['none', 'approval']).optional(),
+    files: z.array(z.string().min(1)).optional(),
+    description: z.string().optional(),
+  });
 
-const workflowSchema = z.object({
-  name: z
-    .string()
-    .min(1, '工作流名不能为空')
-    .regex(/^[a-zA-Z0-9_-]+$/, '工作流名仅允许字母/数字/下划线/连字符'),
-  description: z.string().optional(),
-  steps: z.array(stepSchema).min(1, '至少需要一个步骤'),
-  version: z.number().int().min(1).optional(),
-});
+  const workflowSchema = z.object({
+    name: z
+      .string()
+      .min(1, t().workflow.wfNameRequired)
+      .regex(/^[a-zA-Z0-9_-]+$/, t().workflow.wfNamePattern),
+    description: z.string().optional(),
+    steps: z.array(stepSchema).min(1, t().workflow.stepsRequired),
+    version: z.number().int().min(1).optional(),
+  });
+
+  return { workflowSchema };
+}
 
 // ── YAML 子集解析 ───────────────────────────────────────────
 
@@ -112,7 +121,7 @@ export function parseWorkflowYaml(text: string): Workflow {
     .map(analyzeLine)
     .filter((l) => l.content !== '');
   if (lines.length === 0) {
-    throw new Error('工作流 YAML 为空');
+    throw new Error(t().workflow.parseEmptyYaml);
   }
 
   let pos = 0;
@@ -124,11 +133,11 @@ export function parseWorkflowYaml(text: string): Workflow {
       break;
     }
     if (line.indent !== 0) {
-      throw new Error(`第 ${line.lineNo} 行：顶层键不允许缩进`);
+      throw new Error(fmt(t().workflow.parseTopIndent, { line: line.lineNo }));
     }
     const kv = splitKeyValue(line.content);
     if (kv === null) {
-      throw new Error(`第 ${line.lineNo} 行：无法解析的顶层键值对`);
+      throw new Error(fmt(t().workflow.parseTopKeyValue, { line: line.lineNo }));
     }
     if (kv.key === 'steps') {
       const parsed = parseSteps(lines, pos + 1, line.indent + 2);
@@ -137,7 +146,9 @@ export function parseWorkflowYaml(text: string): Workflow {
       continue;
     }
     if (kv.value === undefined) {
-      throw new Error(`第 ${line.lineNo} 行：顶层键 ${kv.key} 缺少值`);
+      throw new Error(
+        fmt(t().workflow.parseTopKeyMissingValue, { line: line.lineNo, key: kv.key }),
+      );
     }
     if (kv.key === 'name' || kv.key === 'description') {
       const scalar = parseScalar(kv.value);
@@ -145,26 +156,27 @@ export function parseWorkflowYaml(text: string): Workflow {
     } else if (kv.key === 'version') {
       const scalar = parseScalar(kv.value);
       if (typeof scalar !== 'number') {
-        throw new Error(`第 ${line.lineNo} 行：version 必须为数字`);
+        throw new Error(fmt(t().workflow.parseVersionNumber, { line: line.lineNo }));
       }
       top.version = scalar;
     } else {
-      throw new Error(`第 ${line.lineNo} 行：未知顶层键 ${kv.key}`);
+      throw new Error(fmt(t().workflow.parseUnknownTopKey, { line: line.lineNo, key: kv.key }));
     }
     pos += 1;
   }
 
   if (top.steps === undefined) {
-    throw new Error('工作流缺少 steps 列表');
+    throw new Error(t().workflow.parseMissingSteps);
   }
 
+  const { workflowSchema } = buildSchemas();
   const parsed = workflowSchema.safeParse(top);
   if (!parsed.success) {
     const detail = parsed.error.issues
       .slice(0, 5)
       .map((i) => `${i.path.join('.')}: ${i.message}`)
       .join('; ');
-    throw new Error(`工作流校验失败（${detail}）`);
+    throw new Error(fmt(t().workflow.parseValidationFailed, { detail }));
   }
   return parsed.data as Workflow;
 }
@@ -186,12 +198,12 @@ function parseSteps(
       break; // 回到顶层
     }
     if (line.indent !== itemIndent || !line.content.startsWith('- ')) {
-      throw new Error(`第 ${line.lineNo} 行：steps 列表项必须以 "- " 开头且缩进一致`);
+      throw new Error(fmt(t().workflow.parseStepIndent, { line: line.lineNo }));
     }
     const first = line.content.slice(2).trim();
     const firstKv = splitKeyValue(first);
     if (firstKv === null || firstKv.key !== 'name') {
-      throw new Error(`第 ${line.lineNo} 行：步骤列表项必须以 "- name: <名称>" 开头`);
+      throw new Error(fmt(t().workflow.parseStepNameFirst, { line: line.lineNo }));
     }
     const step: Record<string, unknown> = { name: String(parseScalar(firstKv.value ?? '')) };
     pos += 1;
@@ -206,15 +218,20 @@ function parseSteps(
         break; // 下一个步骤或顶层
       }
       if (fieldLine.indent !== fieldIndent) {
-        throw new Error(`第 ${fieldLine.lineNo} 行：步骤字段缩进不一致`);
+        throw new Error(fmt(t().workflow.parseStepFieldIndent, { line: fieldLine.lineNo }));
       }
       const kv = splitKeyValue(fieldLine.content);
       if (kv === null) {
-        throw new Error(`第 ${fieldLine.lineNo} 行：无法解析的步骤字段`);
+        throw new Error(fmt(t().workflow.parseStepFieldUnparsable, { line: fieldLine.lineNo }));
       }
       if (kv.key === 'depends' || kv.key === 'files') {
         if (kv.value !== undefined) {
-          throw new Error(`第 ${fieldLine.lineNo} 行：${kv.key} 必须是列表（下一行以 "- " 开头）`);
+          throw new Error(
+            fmt(t().workflow.parseFieldMustBeList, {
+              line: fieldLine.lineNo,
+              key: kv.key,
+            }),
+          );
         }
         const list = parseList(lines, pos + 1, fieldIndent + 2);
         step[kv.key] = list.items;
@@ -222,12 +239,17 @@ function parseSteps(
         continue;
       }
       if (kv.value === undefined) {
-        throw new Error(`第 ${fieldLine.lineNo} 行：步骤字段 ${kv.key} 缺少值`);
+        throw new Error(
+          fmt(t().workflow.parseStepFieldMissingValue, {
+            line: fieldLine.lineNo,
+            key: kv.key,
+          }),
+        );
       }
       const scalar = parseScalar(kv.value);
       if (kv.key === 'retry') {
         if (typeof scalar !== 'number') {
-          throw new Error(`第 ${fieldLine.lineNo} 行：retry 必须为数字`);
+          throw new Error(fmt(t().workflow.parseRetryNumber, { line: fieldLine.lineNo }));
         }
         step.retry = scalar;
       } else if (kv.key === 'require') {
@@ -259,11 +281,11 @@ function parseList(
       break;
     }
     if (line.indent !== itemIndent || !line.content.startsWith('- ')) {
-      throw new Error(`第 ${line.lineNo} 行：列表项必须以 "- " 开头且缩进一致`);
+      throw new Error(fmt(t().workflow.parseListItemIndent, { line: line.lineNo }));
     }
     const value = line.content.slice(2).trim();
     if (value === '') {
-      throw new Error(`第 ${line.lineNo} 行：列表项不能为空`);
+      throw new Error(fmt(t().workflow.parseListItemEmpty, { line: line.lineNo }));
     }
     items.push(String(parseScalar(value)));
     pos += 1;
@@ -329,21 +351,32 @@ function quoteIfNeeded(value: string): string {
  * 注意 to 语义 = 被依赖方（依赖边 from 依赖 to，与 InferredDependency 注释一致）：
  * 规则表达「匹配步骤 X 应依赖目标 T」→ 边 { from: X, to: T } → X.depends += T。
  */
-const DEPENDENCY_RULES: Array<{ pattern: RegExp; to: string; reason: string }> = [
-  { pattern: /\bnpm run publish\b/, to: 'build', reason: 'publish 前通常需要先 build' },
-  { pattern: /\bnpm publish\b/, to: 'build', reason: 'publish 前通常需要先 build' },
+type InferReasonKey =
+  | 'inferReasonPublishBuild'
+  | 'inferReasonTestBuild'
+  | 'inferReasonTypecheckLint'
+  | 'inferReasonTypecheckBuild'
+  | 'inferReasonBuildLint';
+
+/**
+ * v5.9 T1.2：规则表**只存稳定键名**（`reasonKey`），文案在 `inferDependencies` 消费处取
+ * `t().workflow[rule.reasonKey]` —— 模块级常量在 import 时求值一次，写死 `t()` 不会跟随 `setLocale`。
+ */
+const DEPENDENCY_RULES: Array<{ pattern: RegExp; to: string; reasonKey: InferReasonKey }> = [
+  { pattern: /\bnpm run publish\b/, to: 'build', reasonKey: 'inferReasonPublishBuild' },
+  { pattern: /\bnpm publish\b/, to: 'build', reasonKey: 'inferReasonPublishBuild' },
   {
     pattern: /\bnpm run test\b|\bnpm test\b|vitest run\b/,
     to: 'build',
-    reason: 'test 前通常需要先 build',
+    reasonKey: 'inferReasonTestBuild',
   },
   {
     pattern: /\bnpm run typecheck\b/,
     to: 'lint',
-    reason: 'lint 与 typecheck 通常一起做（先 lint 后 typecheck）',
+    reasonKey: 'inferReasonTypecheckLint',
   },
-  { pattern: /\bnpm run typecheck\b/, to: 'build', reason: 'typecheck 前通常需要先 build' },
-  { pattern: /\bnpm run build\b/, to: 'lint', reason: 'build 前通常需要先通过 lint' },
+  { pattern: /\bnpm run typecheck\b/, to: 'build', reasonKey: 'inferReasonTypecheckBuild' },
+  { pattern: /\bnpm run build\b/, to: 'lint', reasonKey: 'inferReasonBuildLint' },
 ];
 
 /**
@@ -387,7 +420,11 @@ export function inferDependencies(steps: WorkflowStep[]): InferredDependency[] {
         if (hasDependencyPath(tasks, rule.to, step.name)) {
           continue; // 不推断这条边（会成环）；尝试下一条规则
         }
-        inferred.push({ from: step.name, to: rule.to, reason: rule.reason });
+        inferred.push({
+          from: step.name,
+          to: rule.to,
+          reason: t().workflow[rule.reasonKey],
+        });
         break;
       }
       // 目标步骤不存在或已声明 → 继续尝试下一条规则（如 typecheck 无 lint 时落到 build）

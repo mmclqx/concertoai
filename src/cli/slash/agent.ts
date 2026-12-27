@@ -15,6 +15,7 @@
  */
 
 import type { AgentRegistry } from '../../agents';
+import { fmt, t } from '../../i18n';
 import type { ChatMessage } from '../../loop/types';
 import {
   type AgentRegistryItem,
@@ -71,21 +72,21 @@ export function parseAgentCommand(input: string): SlashAgentCommand | null {
   if (trimmed.startsWith('/agent ')) {
     const rest = trimmed.slice('/agent '.length).trim();
     if (rest === 'install') {
-      return { type: 'unknown', message: '用法: /agent install <name> — 从市场安装 Agent' };
+      return { type: 'unknown', message: t().slashAgent.usageInstall };
     }
     if (rest === 'remove') {
-      return { type: 'unknown', message: '用法: /agent remove <name> — 卸载已安装 Agent' };
+      return { type: 'unknown', message: t().slashAgent.usageRemove };
     }
     if (rest === 'promote') {
       return {
         type: 'unknown',
-        message: '用法: /agent promote <skill> — 将技能升级为 Agent',
+        message: t().slashAgent.usagePromote,
       };
     }
     if (rest === 'update') {
       return {
         type: 'unknown',
-        message: '用法: /agent update [name | --all] — 更新指定 Agent 或批量更新全部',
+        message: t().slashAgent.usageUpdate,
       };
     }
     if (rest === 'list') {
@@ -93,7 +94,7 @@ export function parseAgentCommand(input: string): SlashAgentCommand | null {
     }
     return {
       type: 'unknown',
-      message: `未知子命令: ${rest}。可用: /agent list | install <name> | remove <name> | promote <skill> | update [name | --all]`,
+      message: fmt(t().slashAgent.unknownSubcommand, { rest }),
     };
   }
 
@@ -202,7 +203,10 @@ export async function executeAgentMarketCommand(
         handled: true,
         message: {
           role: 'assistant',
-          content: `✅ Agent ${result.name} 安装成功（版本 ${result.version}）！\n\n使用 /agent list 查看，/agent remove ${result.name} 可卸载。`,
+          content: fmt(t().slashAgent.installOk, {
+            name: result.name,
+            version: result.version,
+          }),
         },
       };
     }
@@ -220,7 +224,7 @@ export async function executeAgentMarketCommand(
         handled: true,
         message: {
           role: 'assistant',
-          content: `❌ ${cmd.name} 是内置 Agent，已随 ConcertoAI 分发，不可卸载。`,
+          content: fmt(t().slashAgent.removeBuiltin, { name: cmd.name }),
         },
       };
     }
@@ -230,7 +234,7 @@ export async function executeAgentMarketCommand(
         handled: true,
         message: {
           role: 'assistant',
-          content: `❌ Agent ${cmd.name} 未安装（使用 /agent list 查看已安装 Agent）。`,
+          content: fmt(t().slashAgent.removeNotInstalled, { name: cmd.name }),
         },
       };
     }
@@ -241,7 +245,7 @@ export async function executeAgentMarketCommand(
       handled: true,
       message: {
         role: 'assistant',
-        content: `🗑️ Agent ${cmd.name} 已卸载。`,
+        content: fmt(t().slashAgent.removeOk, { name: cmd.name }),
       },
     };
   }
@@ -256,7 +260,7 @@ export async function executeAgentMarketCommand(
           handled: true,
           message: {
             role: 'assistant',
-            content: '❌ 无法访问 Agent 注册表，请检查网络连接。',
+            content: t().slashAgent.registryUnreachable,
           },
         };
       }
@@ -272,7 +276,7 @@ export async function executeAgentMarketCommand(
           handled: true,
           message: {
             role: 'assistant',
-            content: '✅ 所有已安装 Agent 均是最新版本，无需批量更新。',
+            content: t().slashAgent.updateAllUpToDate,
           },
         };
       }
@@ -282,7 +286,7 @@ export async function executeAgentMarketCommand(
         if (r.ok) {
           lines.push(`- ✅ **${r.name}** ${inst.version} → ${r.version}`);
         } else if (r.code === 'ALREADY_INSTALLED') {
-          lines.push(`- ⏭️ **${inst.name}** 已是最新版本`);
+          lines.push(fmt(t().slashAgent.updateAllItemUpToDate, { name: inst.name }));
         } else {
           lines.push(`- ❌ **${inst.name}** ${r.message}`);
         }
@@ -291,7 +295,10 @@ export async function executeAgentMarketCommand(
         handled: true,
         message: {
           role: 'assistant',
-          content: `📦 批量更新完成（${updatable.length} 个可更新）：\n\n${lines.join('\n')}`,
+          content: fmt(t().slashAgent.updateAllDone, {
+            count: updatable.length,
+            lines: lines.join('\n'),
+          }),
         },
       };
     }
@@ -304,7 +311,11 @@ export async function executeAgentMarketCommand(
           handled: true,
           message: {
             role: 'assistant',
-            content: `✅ Agent ${result.name} 已更新到 ${result.version}（${result.action}）。`,
+            content: fmt(t().slashAgent.updateOk, {
+              name: result.name,
+              version: result.version,
+              action: result.action,
+            }),
           },
         };
       }
@@ -313,7 +324,7 @@ export async function executeAgentMarketCommand(
           handled: true,
           message: {
             role: 'assistant',
-            content: `✅ Agent ${cmd.name} 已是最新版本，无需更新。`,
+            content: fmt(t().slashAgent.updateUpToDate, { name: cmd.name }),
           },
         };
       }
@@ -330,7 +341,7 @@ export async function executeAgentMarketCommand(
         handled: true,
         message: {
           role: 'assistant',
-          content: '❌ 无法访问 Agent 注册表，请检查网络连接。',
+          content: t().slashAgent.registryUnreachable,
         },
       };
     }
@@ -349,7 +360,7 @@ export async function executeAgentMarketCommand(
         handled: true,
         message: {
           role: 'assistant',
-          content: '✅ 所有已安装 Agent 均是最新版本。',
+          content: t().slashAgent.updateListUpToDate,
         },
       };
     }
@@ -358,7 +369,10 @@ export async function executeAgentMarketCommand(
       handled: true,
       message: {
         role: 'assistant',
-        content: `📦 可更新 Agent（${updatable.length} 个）：\n\n${lines.join('\n')}\n\n使用 /agent update <name> 更新。`,
+        content: fmt(t().slashAgent.updateListAvailable, {
+          count: updatable.length,
+          lines: lines.join('\n'),
+        }),
       },
     };
   }
@@ -370,7 +384,7 @@ export async function executeAgentMarketCommand(
         handled: true,
         message: {
           role: 'assistant',
-          content: '❌ 技能加载器不可用，无法执行 promote（请通过对话启动 ConcertoAI）。',
+          content: t().slashAgent.promoteNoLoader,
         },
       };
     }
@@ -387,7 +401,11 @@ export async function executeAgentMarketCommand(
         handled: true,
         message: {
           role: 'assistant',
-          content: `✅ 技能 ${result.name} 已升级为 Agent（版本 ${result.version}）！\n\n生成位置：${result.dir}\n使用 /agent list 查看，原技能仍保留（/skill ${result.name} 可继续调用）。`,
+          content: fmt(t().slashAgent.promoteOk, {
+            name: result.name,
+            version: result.version,
+            dir: result.dir,
+          }),
         },
       };
     }
@@ -409,25 +427,34 @@ export function formatAgentList(deps: AgentCommandDeps): string {
 
   const builtinLines = builtin.map((b) => {
     const perms = b.permissions.map((p) => p.tool).join(', ');
-    return `- **${b.name}** ${b.version} — ${b.description} [权限: ${perms}]`;
+    return fmt(t().slashAgent.builtinItem, {
+      name: b.name,
+      version: b.version,
+      description: b.description,
+      perms,
+    });
   });
 
   const sections: string[] = [
-    `📋 Agent 团队（内置 ${builtin.length} 个）：\n\n${builtinLines.join('\n')}`,
+    fmt(t().slashAgent.listBuiltinSection, {
+      count: builtin.length,
+      lines: builtinLines.join('\n'),
+    }),
   ];
 
   if (installed.length > 0) {
     const installedLines = installed.map((a) => formatInstalledLine(a));
     sections.push(
-      `📦 已安装外部 Agent（${installed.length} 个）：\n\n${installedLines.join('\n')}`,
+      fmt(t().slashAgent.listInstalledSection, {
+        count: installed.length,
+        lines: installedLines.join('\n'),
+      }),
     );
   } else {
-    sections.push('📦 已安装外部 Agent：无（使用 /agent install <name> 从市场安装）');
+    sections.push(t().slashAgent.listInstalledNone);
   }
 
-  sections.push(
-    '提示：内置 Agent 随 ConcertoAI 分发；外部 Agent 经市场安装，权限 fail-closed（未声明工具一律拒绝）。',
-  );
+  sections.push(t().slashAgent.listHint);
   return sections.join('\n\n');
 }
 
@@ -445,11 +472,19 @@ export function formatAgentListWithLatest(
 
   const builtinLines = builtin.map((b) => {
     const perms = b.permissions.map((p) => p.tool).join(', ');
-    return `- **${b.name}** ${b.version} — ${b.description} [权限: ${perms}]`;
+    return fmt(t().slashAgent.builtinItem, {
+      name: b.name,
+      version: b.version,
+      description: b.description,
+      perms,
+    });
   });
 
   const sections: string[] = [
-    `📋 Agent 团队（内置 ${builtin.length} 个）：\n\n${builtinLines.join('\n')}`,
+    fmt(t().slashAgent.listBuiltinSection, {
+      count: builtin.length,
+      lines: builtinLines.join('\n'),
+    }),
   ];
 
   if (installed.length > 0) {
@@ -459,22 +494,29 @@ export function formatAgentListWithLatest(
         item === undefined
           ? ''
           : compareVersion(item.version, a.version) > 0
-            ? `（↑ 可更新到 ${item.version}）`
-            : '（最新）';
+            ? fmt(t().slashAgent.updatableStatus, { version: item.version })
+            : t().slashAgent.latestStatus;
       const perms = a.def.permissions.map((p) => p.tool).join(', ');
       const time = new Date(a.installedAt).toLocaleString('zh-CN');
-      return `- **${a.name}** ${a.version}${status} — [权限: ${perms}]（安装于 ${time}）`;
+      return fmt(t().slashAgent.installedItemWithLatest, {
+        name: a.name,
+        version: a.version,
+        status,
+        perms,
+        time,
+      });
     });
     sections.push(
-      `📦 已安装外部 Agent（${installed.length} 个）：\n\n${installedLines.join('\n')}`,
+      fmt(t().slashAgent.listInstalledSection, {
+        count: installed.length,
+        lines: installedLines.join('\n'),
+      }),
     );
   } else {
-    sections.push('📦 已安装外部 Agent：无（使用 /agent install <name> 从市场安装）');
+    sections.push(t().slashAgent.listInstalledNone);
   }
 
-  sections.push(
-    '提示：内置 Agent 随 ConcertoAI 分发；外部 Agent 经市场安装，权限 fail-closed（未声明工具一律拒绝）。使用 /agent update --all 可批量更新。',
-  );
+  sections.push(t().slashAgent.listHintWithUpdateAll);
   return sections.join('\n\n');
 }
 
@@ -482,5 +524,10 @@ export function formatAgentListWithLatest(
 function formatInstalledLine(a: InstalledAgent): string {
   const perms = a.def.permissions.map((p) => p.tool).join(', ');
   const time = new Date(a.installedAt).toLocaleString('zh-CN');
-  return `- **${a.name}** ${a.version} — [权限: ${perms}]（安装于 ${time}）`;
+  return fmt(t().slashAgent.installedItem, {
+    name: a.name,
+    version: a.version,
+    perms,
+    time,
+  });
 }

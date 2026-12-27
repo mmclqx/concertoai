@@ -7,6 +7,7 @@
 import { Box, Text } from 'ink';
 import type { FC } from 'react';
 
+import { fmt, t } from '../i18n';
 import { formatTestStatus, incompleteReasonText } from '../reviewer';
 import type { ReviewReport } from '../reviewer/types';
 import { ALL_DIMENSIONS, incompleteCount, isReviewIncomplete } from '../reviewer/types';
@@ -25,28 +26,38 @@ export const ReviewReportView: FC<ReviewReportProps> = ({ report }) => {
 
   return (
     <Box flexDirection="column">
-      <Text bold>📋 Reviewer Agent 审查报告</Text>
+      <Text bold>{t().reviewer.reportTitle}</Text>
       <Text dimColor>──────────────────────────────</Text>
 
       <Box flexDirection="column" marginY={1}>
-        <Text>审查范围：{report.scope}</Text>
-        <Text>审查时间：{report.timestamp}</Text>
-        <Text>自动测试：{formatTestStatus(report)}</Text>
+        <Text>{fmt(t().reviewer.reportScope, { scope: report.scope })}</Text>
+        <Text>{fmt(t().reviewer.reportTime, { time: report.timestamp })}</Text>
+        <Text>{fmt(t().reviewer.reportTestLine, { status: formatTestStatus(report) })}</Text>
         <Text>
-          严重程度：🔴 严重 × {critical.length} · 🟡 中等 × {medium.length} · 🟢 建议 ×{' '}
-          {suggestions.length}
+          {fmt(t().reviewer.reportSeverityLine, {
+            critical: critical.length,
+            medium: medium.length,
+            suggestion: suggestions.length,
+          })}
         </Text>
       </Box>
 
       {incomplete && (
         <Box flexDirection="column" marginY={1}>
           <Text bold color="yellow">
-            ⚠️ 本次审查未完成（{ALL_DIMENSIONS.length - missingDimensions}/9 维已审）
+            {fmt(t().reviewer.reportIncomplete, {
+              done: ALL_DIMENSIONS.length - missingDimensions,
+              total: ALL_DIMENSIONS.length,
+            })}
           </Text>
-          <Text dimColor>这不是「没问题」——下面这些维度没有审到，请先解决原因再重跑。</Text>
+          <Text dimColor>{t().reviewer.reportIncompleteHint}</Text>
           {(report.incomplete ?? []).map((item) => (
             <Text key={item.group} color="yellow">
-              • {item.dimensions.join(' / ')}：{incompleteReasonText(item.reason)}（{item.detail}）
+              {fmt(t().reviewer.reportIncompleteItem, {
+                dimensions: item.dimensions.join(' / '),
+                reason: incompleteReasonText(item.reason),
+                detail: item.detail,
+              })}
             </Text>
           ))}
         </Box>
@@ -54,17 +65,15 @@ export const ReviewReportView: FC<ReviewReportProps> = ({ report }) => {
 
       {report.issues.length === 0 &&
         (incomplete ? (
-          <Text color="yellow">
-            ⚠️ 本次没有发现问题，但审查未完成（见上），不能当作「代码没问题」。
-          </Text>
+          <Text color="yellow">{t().reviewer.reportNoIssuesIncomplete}</Text>
         ) : (
-          <Text color="green">✅ 未发现明显问题，代码质量良好。</Text>
+          <Text color="green">{t().reviewer.reportClean}</Text>
         ))}
 
       {critical.length > 0 && (
         <Box flexDirection="column" marginY={1}>
           <Text bold color="red">
-            🔴 严重问题（{critical.length}）
+            {fmt(t().reviewer.reportCriticalTitle, { count: critical.length })}
           </Text>
           {critical.map((issue) => (
             <Box
@@ -85,7 +94,7 @@ export const ReviewReportView: FC<ReviewReportProps> = ({ report }) => {
       {medium.length > 0 && (
         <Box flexDirection="column" marginY={1}>
           <Text bold color="yellow">
-            🟡 中等问题（{medium.length}）
+            {fmt(t().reviewer.reportMediumTitle, { count: medium.length })}
           </Text>
           {medium.map((issue) => (
             <Box
@@ -106,7 +115,7 @@ export const ReviewReportView: FC<ReviewReportProps> = ({ report }) => {
       {suggestions.length > 0 && (
         <Box flexDirection="column" marginY={1}>
           <Text bold color="green">
-            🟢 改进建议（{suggestions.length}）
+            {fmt(t().reviewer.reportSuggestionTitle, { count: suggestions.length })}
           </Text>
           {suggestions.map((issue) => (
             <Box
@@ -125,7 +134,7 @@ export const ReviewReportView: FC<ReviewReportProps> = ({ report }) => {
       )}
 
       <Box flexDirection="column" marginY={1}>
-        <Text bold>📊 维度汇总</Text>
+        <Text bold>{t().reviewer.reportSummaryTitle}</Text>
         {ALL_DIMENSIONS.map((dim) => {
           const s = report.summary[dim];
           if (s.critical + s.medium + s.suggestion === 0) return null;
@@ -139,23 +148,37 @@ export const ReviewReportView: FC<ReviewReportProps> = ({ report }) => {
 
       {report.fixResult !== undefined && (
         <Box flexDirection="column" marginY={1}>
-          <Text bold>🔧 修复结果</Text>
+          {/* v5.9 T1.2：修复结果区块复用既有 fixResultTitle / fixResultLine（zh 逐字一致） */}
+          <Text bold>{t().reviewer.fixResultTitle}</Text>
           <Text>
-            ✅ 已修复 {report.fixResult.fixed} 个 / ⚠ 需人工处理 {report.fixResult.manual} 个 / ❌
-            自动回滚 {report.fixResult.rolledBack} 个
+            {fmt(t().reviewer.fixResultLine, {
+              fixed: report.fixResult.fixed,
+              manual: report.fixResult.manual,
+              rolledBack: report.fixResult.rolledBack,
+            })}
           </Text>
           {report.fixResult.items.map((item) => {
             const loc = `${item.issue.file}${item.issue.line !== undefined ? `:${item.issue.line}` : ''}`;
             const icon = item.status === 'fixed' ? '✅' : item.status === 'rolledback' ? '❌' : '⚠';
-            const reason = item.reason !== undefined ? `（${item.reason}）` : '';
+            // v5.9 T1.2：逐条修复行走 reportFixItem / reportFixItemReason
+            // （**没有**复用 fixItemFixed / fixItemRolledBack / fixItemManual —— 那三条的 zh 文案
+            //  与本组件今天的屏上输出不一致，复用会改变 zh 渲染）
+            const reason =
+              item.reason !== undefined
+                ? fmt(t().reviewer.reportFixItemReason, { reason: item.reason })
+                : '';
             return (
               <Box
                 key={`${item.issue.file}:${item.issue.line ?? 0}:${item.issue.title}:${item.status}`}
                 marginLeft={2}
               >
                 <Text>
-                  {icon} {loc} — {item.issue.title}
-                  {reason}
+                  {fmt(t().reviewer.reportFixItem, {
+                    icon,
+                    location: loc,
+                    title: item.issue.title,
+                    reason,
+                  })}
                 </Text>
               </Box>
             );

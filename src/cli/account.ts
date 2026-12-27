@@ -12,7 +12,7 @@
 import readline from 'node:readline';
 
 import chalk from 'chalk';
-
+import { fmt, t } from '../i18n';
 import {
   getActiveAccount,
   getApiKeyFor,
@@ -32,7 +32,7 @@ export { maskApiKey } from './common';
 export function promptSecret(question: string): Promise<string> {
   return new Promise((resolve) => {
     if (process.stdin.isTTY !== true) {
-      console.error('需要交互式终端输入 API Key；非交互场景请用 --key <key>。');
+      console.error(t().accountCmd.nonTtyPrompt);
       resolve('');
       return;
     }
@@ -71,10 +71,12 @@ export async function runLoginCommand(options: AccountCommandOptions): Promise<v
   const name = options.name ?? '';
   let key = options.key;
   if (key === undefined || key === '') {
-    key = await promptSecret(`请输入 ${name} 的 API Key（输入不回显）: `);
+    // v5.9 T1.2：提问句算进局部变量后两处共用 —— `promptSecret` 里 `rl.question(question)`
+    // 与 `_writeToOutput` 的 `str.includes(question)` 必须是同一个字符串（不一致 ⇒ 掩码失配、输入会回显）
+    key = await promptSecret(fmt(t().accountCmd.apikeyPrompt, { name }));
   }
   if (key === undefined || key === '') {
-    console.error('❌ API Key 不能为空。');
+    console.error(t().accountCmd.emptyKey);
     return;
   }
   const status = await saveAccount(name, key, {
@@ -83,18 +85,18 @@ export async function runLoginCommand(options: AccountCommandOptions): Promise<v
   });
   if (status === 'exists') {
     // 重名覆盖需显式确认
-    const answer = await promptSecret(`账号 ${name} 已存在，覆盖原 Key？(y/N): `);
+    const answer = await promptSecret(fmt(t().accountCmd.overwritePrompt, { name }));
     if (answer.toLowerCase() !== 'y') {
-      console.log('已取消，未覆盖。');
+      console.log(t().accountCmd.cancelNotOverwritten);
       return;
     }
     await saveAccount(name, key, {
       overwrite: true,
       accountsRoot: options.accountsRoot,
     });
-    console.log(`✅ 账号 ${name} 已覆盖（${maskApiKey(key)}）`);
+    console.log(fmt(t().accountCmd.overwritten, { name, mask: maskApiKey(key) }));
   } else {
-    console.log(`✅ 账号 ${name} 已登录（${maskApiKey(key)}）`);
+    console.log(fmt(t().accountCmd.loggedIn, { name, mask: maskApiKey(key) }));
   }
   // 登录后自动设为 active（单一 active 语义）
   await setActiveAccount(name, options.accountsRoot);
@@ -108,14 +110,14 @@ export async function runLogoutCommand(options: AccountCommandOptions): Promise<
   const name = options.name ?? '';
   const existed = (await listAccounts(options.accountsRoot)).includes(name);
   if (!existed) {
-    console.log(`账号 ${name} 未注册。`);
+    console.log(fmt(t().accountCmd.notRegistered, { name }));
     return;
   }
   await removeAccount(name, { purge: options.purge === true, accountsRoot: options.accountsRoot });
   if (options.purge === true) {
-    console.log(`🗑️ 账号 ${name} 已登出并删除账号文件（--purge）。`);
+    console.log(fmt(t().accountCmd.loggedOutPurged, { name }));
   } else {
-    console.log(`👋 账号 ${name} 已登出（账号文件保留；如需删除请加 --purge）。`);
+    console.log(fmt(t().accountCmd.loggedOutKept, { name }));
   }
 }
 
@@ -123,15 +125,15 @@ export async function runLogoutCommand(options: AccountCommandOptions): Promise<
 export async function runWhoamiCommand(options: AccountCommandOptions): Promise<void> {
   const active = await getActiveAccount(options.accountsRoot);
   if (active === undefined) {
-    console.log('当前未登录任何账号（无 active）。请运行 `concertoai login <name>`。');
+    console.log(t().accountCmd.whoamiNone);
     return;
   }
   try {
     const key = await getApiKeyFor(active, options.accountsRoot);
-    console.log(`当前账号: ${active}（${maskApiKey(key)}）`);
+    console.log(fmt(t().accountCmd.whoamiActive, { name: active, mask: maskApiKey(key) }));
   } catch {
     // v3.2 M4 / T4.4：给出可复制的修复命令（而非泛化提示）
-    console.log(`当前账号指针: ${active}（账号配置缺失，请重新登录：concertoai login ${active}）`);
+    console.log(fmt(t().accountCmd.whoamiMissing, { name: active }));
   }
 }
 
@@ -140,18 +142,18 @@ export async function runAccountListCommand(options: AccountCommandOptions): Pro
   const accounts = await listAccounts(options.accountsRoot);
   const active = await getActiveAccount(options.accountsRoot);
   if (accounts.length === 0) {
-    console.log('暂无已登录账号。');
+    console.log(t().accountCmd.listEmpty);
     return;
   }
-  console.log('已登录账号：');
+  console.log(t().accountCmd.listHeader);
   for (const name of accounts) {
     const isActive = name === active;
-    const line = isActive ? `  ${name} ★（当前）` : `  ${name}`;
+    const line = isActive ? fmt(t().accountCmd.listActive, { name }) : `  ${name}`;
     // v3.2 M4 / T4.3：active 账号绿色高亮
     console.log(isActive ? chalk.green(line) : line);
   }
   if (active !== undefined && !accounts.includes(active)) {
-    console.log(chalk.green(`  ${active} ★（当前，但账号文件缺失）`));
+    console.log(chalk.green(fmt(t().accountCmd.listActiveMissing, { name: active })));
   }
 }
 
@@ -160,9 +162,9 @@ export async function runAccountSwitchCommand(options: AccountCommandOptions): P
   const name = options.name ?? '';
   const existed = (await listAccounts(options.accountsRoot)).includes(name);
   if (!existed) {
-    console.log(`❌ 账号 ${name} 未登录。请先运行 \`concertoai login ${name}\`。`);
+    console.log(fmt(t().accountCmd.switchNotLoggedIn, { name }));
     return;
   }
   await setActiveAccount(name, options.accountsRoot);
-  console.log(`✅ 已切换到账号 ${name}`);
+  console.log(fmt(t().accountCmd.switched, { name }));
 }

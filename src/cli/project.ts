@@ -14,6 +14,7 @@
 
 import chalk from 'chalk';
 
+import { fmt, t } from '../i18n';
 import { ProjectRegistry, ProjectRegistryError } from '../store/projects';
 
 /** project 命令选项。 */
@@ -61,15 +62,11 @@ function switchProject(registry: ProjectRegistry, options: ProjectCommandOptions
   const name = options.name ?? '';
   const entry = registry.get(name);
   if (entry === undefined) {
-    console.log(
-      `❌ 项目 ${name} 未注册。请先运行 \`concertoai project add ${name} <path>\` 注册。`,
-    );
+    console.log(fmt(t().projectCmd.switchNotRegistered, { name }));
     return;
   }
-  console.log(`✅ 已切换到项目 ${name}（${entry.path}）`);
-  console.log(
-    '提示：后续请用 `concertoai -p <name>` 或 `cd` 到该项目目录后启动 chat，以加载项目级白名单/MCP 配置。',
-  );
+  console.log(fmt(t().projectCmd.switched, { name, path: entry.path }));
+  console.log(t().projectCmd.switchHint);
 }
 
 /** add：注册项目（path 缺省用 cwd）；重名输出明确错误。 */
@@ -85,22 +82,22 @@ async function addProject(
   } catch (err) {
     if (err instanceof ProjectRegistryError) {
       if (err.code === 'PROJECT_ALREADY_EXISTS') {
-        console.log(`❌ 项目 ${name} 已注册，无法重复添加。`);
+        console.log(fmt(t().projectCmd.addAlreadyExists, { name }));
         return;
       }
       if (err.code === 'PROJECT_NESTED') {
-        console.log(`❌ 注册失败：${err.message}`);
+        console.log(fmt(t().projectCmd.addFailed, { message: err.message }));
         return;
       }
     }
     if (err instanceof Error) {
-      console.log(`❌ 注册失败：${err.message}`);
+      console.log(fmt(t().projectCmd.addFailed, { message: err.message }));
       return;
     }
     throw err;
   }
   const entry = registry.get(name);
-  console.log(`✅ 项目 ${name} 已注册（${entry?.path ?? p}）`);
+  console.log(fmt(t().projectCmd.added, { name, path: entry?.path ?? p }));
 }
 
 /**
@@ -110,21 +107,22 @@ async function addProject(
 function listProjects(registry: ProjectRegistry, cwd: string): void {
   const items = registry.list();
   if (items.length === 0) {
-    console.log('暂无已注册项目。');
+    console.log(t().projectCmd.listEmpty);
     return;
   }
   const current = registry.findByPath(cwd);
-  console.log('已注册项目：');
+  console.log(t().projectCmd.listHeader);
   const nameWidth = Math.max(...items.map((x) => x.name.length), 4);
   const timeWidth = Math.max(...items.map((x) => x.entry.addedAt.length), 10);
   const pathWidth = Math.max(...items.map((x) => x.entry.path.length), 6);
+  // 列宽算法不动（v5.9 T1.2）：en 下中文列宽按字符数取，对齐会偏 —— 登记为已知边界（T1.4）
   console.log(
-    `${'名称'.padEnd(nameWidth + 8)}  ${'路径'.padEnd(pathWidth)}  ${'注册时间'.padEnd(timeWidth)}`,
+    `${t().projectCmd.colName.padEnd(nameWidth + 8)}  ${t().projectCmd.colPath.padEnd(pathWidth)}  ${t().projectCmd.colAddedAt.padEnd(timeWidth)}`,
   );
   console.log(`${'-'.repeat(nameWidth + 8)}  ${'-'.repeat(pathWidth)}  ${'-'.repeat(timeWidth)}`);
   for (const { name, entry } of items) {
     const isCurrent = current !== undefined && current.name === name;
-    const nameCell = isCurrent ? `${name} ★（当前）` : name;
+    const nameCell = isCurrent ? fmt(t().projectCmd.currentMark, { name }) : name;
     const row = `${nameCell.padEnd(nameWidth + 8)}  ${entry.path.padEnd(pathWidth)}  ${entry.addedAt}`;
     console.log(isCurrent ? chalk.green(row) : row);
   }
@@ -137,11 +135,11 @@ async function removeProject(
 ): Promise<void> {
   const name = options.name ?? '';
   if (!registry.remove(name)) {
-    console.log(`项目 ${name} 未注册。`);
+    console.log(fmt(t().projectCmd.notRegistered, { name }));
     return;
   }
   await registry.save();
-  console.log(`🗑️ 项目 ${name} 已卸载。`);
+  console.log(fmt(t().projectCmd.removed, { name }));
 }
 
 /** info：显示项目详情（path / whitelist / mcpServers）。 */
@@ -149,20 +147,26 @@ function showProjectInfo(registry: ProjectRegistry, options: ProjectCommandOptio
   const name = options.name ?? '';
   const entry = registry.get(name);
   if (entry === undefined) {
-    console.log(`项目 ${name} 未注册。`);
+    console.log(fmt(t().projectCmd.notRegistered, { name }));
     return;
   }
-  console.log(`项目：${name}`);
-  console.log(`路径：${entry.path}`);
-  console.log(`注册时间：${entry.addedAt}`);
+  console.log(fmt(t().projectCmd.infoTitle, { name }));
+  console.log(fmt(t().projectCmd.infoPath, { path: entry.path }));
+  console.log(fmt(t().projectCmd.infoAddedAt, { time: entry.addedAt }));
   console.log(
-    `白名单：${entry.whitelist !== undefined && entry.whitelist.length > 0 ? entry.whitelist.join(', ') : '（未设置，使用全局）'}`,
+    fmt(t().projectCmd.infoWhitelist, {
+      value:
+        entry.whitelist !== undefined && entry.whitelist.length > 0
+          ? entry.whitelist.join(', ')
+          : t().projectCmd.unsetGlobal,
+    }),
   );
   console.log(
-    `MCP 服务：${
-      entry.mcpServers !== undefined && entry.mcpServers.length > 0
-        ? entry.mcpServers.map((m) => `${m.name} (${m.command})`).join(', ')
-        : '（未设置，使用全局）'
-    }`,
+    fmt(t().projectCmd.infoMcpServers, {
+      value:
+        entry.mcpServers !== undefined && entry.mcpServers.length > 0
+          ? entry.mcpServers.map((m) => `${m.name} (${m.command})`).join(', ')
+          : t().projectCmd.unsetGlobal,
+    }),
   );
 }
