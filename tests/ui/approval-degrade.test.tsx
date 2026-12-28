@@ -25,6 +25,7 @@ import { readFileTool } from '../../src/tools/read';
 import { ToolRegistry } from '../../src/tools/registry';
 import { App } from '../../src/ui/App';
 import {
+  COLLAPSED_DIFF_LINES,
   isPlainApproval,
   renderApprovalLines,
   renderApprovalText,
@@ -125,6 +126,14 @@ describe('T11-a：plain 模式与 v4.1.1 逐字节一致', () => {
     const text = renderApprovalText({ ...base, detail: long, rich: false });
     expect(text).toContain(long);
     expect(text).not.toContain('…');
+  });
+
+  it('小 detail（≤ COLLAPSED_DIFF_LINES）仍是单行原貌 —— v5.9 T2.2 折叠不越界', () => {
+    const small = Array.from({ length: COLLAPSED_DIFF_LINES }, (_, i) => `+line ${i}`).join('\n');
+    const lines = renderApprovalLines({ ...base, detail: small, rich: false });
+    expect(lines.map((l) => l.role)).toEqual(['title', 'detail', 'buttons']);
+    expect(lines[1]?.text).toBe(small);
+    expect(lines.some((l) => l.role === 'fold')).toBe(false);
   });
 
   it('shell / model 标题与 v4.1.1 一致', () => {

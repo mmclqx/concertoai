@@ -37,6 +37,7 @@ import type { ImpactSummary } from '../core/impact-scan';
 import { IMPACT_LIMITS } from '../core/impact-scan';
 import type { RiskHit } from '../core/risk-rules';
 import { RISK_RULES } from '../core/risk-rules';
+import type { Dict } from '../i18n';
 import { fmt, t } from '../i18n';
 import { displayWidth, truncateToWidth, wrapToWidth } from '../utils/text-width';
 
@@ -217,12 +218,72 @@ function plainTitle(kind: ApprovalKind): string {
 }
 
 /**
- * plain 路径：**逐字节等价 v4.1.1**（标题 : 摘要 / 详情 / 按键）。
+ * plain 详情区（T2.2 · 闸门 B1 / C1）：大 detail 折叠 + 认 `fullDiff`。
+ *
+ * ## 为什么 plain 也要折叠（可读性，不是 #11 修复）
+ *
+ * 审批框刚弹出来的那一瞬间（`pendingInsight === null`）走的是 plain 路径。
+ * 原先把整段 detail 塞进**一个** ApprovalLine（text 内嵌 N 个换行）—— Ink 把它
+ * 折成 850 行、把「[y] 批准」顶出屏幕（T2.1 实测：N=850 ⇒ 帧 859 行 / 86 546 字符）。
+ * 折叠后一屏就能看完；完整 detail 由 `[v]` 显式切换（闸门 B1：提示语不许是假话）。
+ *
+ * ## 边界（闸门 C1：复用 `COLLAPSED_DIFF_LINES` = 12，不新增魔数）
+ *
+ * - `raw.length <= COLLAPSED_DIFF_LINES && fullDiff !== true` ⇒ **仍单行**
+ *   `{ role: 'detail', text: options.detail }`（逐字节与 v4.1.1 一致）；
+ * - 超阈值且 `fullDiff !== true` ⇒ 前 12 行各一行 `{ role: 'detail' }` + 一行
+ *   `{ role: 'fold', text: fmt(dict.diffFold, { count: raw.length - 12 }) }`；
+ * - `fullDiff === true` ⇒ 前 `MAX_FULL_DIFF_LINES`(500) 行（超出时再一行 `dict.diffTruncated`）。
+ *
+ * ## 为什么按行数不按字符数
+ *
+ * 顶出屏幕的是**行数**（一个 500 字符的单行不会刷屏，850 个换行才会）；按字符数
+ * 折叠会让「一行很长但只一行」的 detail 也被拆开，破坏单行 detail 的原貌。
+ *
+ * ## 为什么用 `detail.split('\n')` 而不是 `parseDiff`
+ *
+ * plain 的承诺是「原貌」：逐字、不归一化、不上色、不挂 ⚠️（`parseDiff` 会产出
+ * 带 side 的结构，R6）。
+ *
+ * 纯函数：只读入参 + 当前 locale 词典。
+ */
+function renderPlainDetailLines(
+  options: ApprovalTextOptions,
+  dict: Dict['approval'],
+): ApprovalLine[] {
+  const raw = options.detail.split('\n');
+  if (options.fullDiff === true) {
+    const shown = raw.slice(0, MAX_FULL_DIFF_LINES);
+    const out: ApprovalLine[] = shown.map((text) => ({ role: 'detail', text }));
+    if (raw.length > MAX_FULL_DIFF_LINES) {
+      out.push({
+        role: 'fold',
+        text: fmt(dict.diffTruncated, { total: raw.length, limit: MAX_FULL_DIFF_LINES }),
+      });
+    }
+    return out;
+  }
+  if (raw.length <= COLLAPSED_DIFF_LINES) {
+    return [{ role: 'detail', text: options.detail }];
+  }
+  const out: ApprovalLine[] = raw
+    .slice(0, COLLAPSED_DIFF_LINES)
+    .map((text) => ({ role: 'detail', text }));
+  out.push({
+    role: 'fold',
+    text: fmt(dict.diffFold, { count: raw.length - COLLAPSED_DIFF_LINES }),
+  });
+  return out;
+}
+
+/**
+ * plain 路径：**逐字节等价 v4.1.1**（标题 : 摘要 / 详情 / 按键）——
+ * **边界：detail 行数 ≤ `COLLAPSED_DIFF_LINES`**。
  *
  * 注意这里**不做宽度截断**——v4.1.1 就是原样渲染 diff，改它会破坏
  * 「plain = 原貌」的承诺（G1 安全不降级 / T11 的 plain 对照）。
  *
- * ## 唯一合法例外：降级说明行（发布门 12）
+ * ## 例外一：降级说明行（发布门 12）
  *
  * 只有当 `insight.degradeReason` 属于那四种静默降级时，才在标题与详情之间插一行说明。
  * 这不违背上面的承诺，理由是把「原貌」的边界说清楚：
@@ -235,6 +296,12 @@ function plainTitle(kind: ApprovalKind): string {
  *
  * 位置：紧跟标题、先于详情。用户读 diff 之前就该知道「这一卡的分析没生效」，
  * 否则他要读完几十行 diff 才轮到这句结论（与 `huge-diff` 的告知行同位置、同角色）。
+ *
+ * ## 例外二：大 detail 折叠（v5.9 T2.2 · 闸门 B1 / C1）
+ *
+ * detail 超过 `COLLAPSED_DIFF_LINES`(12) 行时折起来（可读性：850 行 diff 会把
+ * 「[y] 批准」顶出屏幕），完整 detail 由 `[v]` 展开——边界与实现见
+ * `renderPlainDetailLines`。**「逐字节原貌」只对 ≤ 阈值的 detail 成立。**
  */
 function renderPlainLines(options: ApprovalTextOptions): ApprovalLine[] {
   const dict = t().approval;
@@ -245,7 +312,7 @@ function renderPlainLines(options: ApprovalTextOptions): ApprovalLine[] {
   if (notice !== undefined) {
     lines.push({ role: 'notice', text: notice });
   }
-  lines.push({ role: 'detail', text: options.detail });
+  lines.push(...renderPlainDetailLines(options, dict));
   lines.push({ role: 'buttons', text: `${dict.confirm} / ${dict.reject}` });
   return lines;
 }

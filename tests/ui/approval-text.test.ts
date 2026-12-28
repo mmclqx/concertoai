@@ -97,11 +97,31 @@ const BASE = {
 };
 
 describe('plain 路径（无洞察 / 降级）', () => {
-  it('insight 缺失 → 走 plain，逐字节等价 v4.1.1 三行', () => {
-    const lines = renderApprovalLines({ ...BASE, insight: null });
+  // 原貌承诺的边界（v5.9 C ② 叉 / 闸门 C1）：v4.1.1 的「整段 detail 一行」只对
+  // ≤ COLLAPSED_DIFF_LINES(12) 行的 detail 成立；超过阈值会折叠（见下一条用例）。
+  it('insight 缺失 → 走 plain，逐字节等价 v4.1.1 三行（detail ≤ 阈值时）', () => {
+    const detail = diffOfLines(COLLAPSED_DIFF_LINES - 1); // 12 行 = 阈值边界
+    const lines = renderApprovalLines({ ...BASE, detail, insight: null });
     expect(lines.map((l) => l.role)).toEqual(['title', 'detail', 'buttons']);
     expect(lines[0]?.text).toBe('编辑文件: 编辑文件 src/api/fetch.ts');
+    expect(lines[1]?.text).toBe(detail); // 整段（内嵌 \n）原样一行
     expect(lines[2]?.text).toBe('批准 (y / Enter) / 拒绝 (n / Esc)');
+  });
+
+  it('超阈值（> 12 行）→ 折叠：前 12 行各一行 + fold 提示（v5.9 T2.2 · 闸门 B1 / C1）', () => {
+    // 原貌承诺边界变的另一半：detail 超过阈值不再「整段一行」，而是行折叠 + 可 [v] 展开。
+    const detail = diffOfLines(COLLAPSED_DIFF_LINES); // 13 行 = 阈值 + 1
+    const lines = renderApprovalLines({ ...BASE, detail, insight: null });
+    expect(lines.map((l) => l.role)).toEqual([
+      'title',
+      ...Array.from({ length: COLLAPSED_DIFF_LINES }, () => 'detail'),
+      'fold',
+      'buttons',
+    ]);
+    const raw = detail.split('\n');
+    expect(lines[1]?.text).toBe(raw[0]);
+    expect(lines[COLLAPSED_DIFF_LINES]?.text).toBe(raw[COLLAPSED_DIFF_LINES - 1]);
+    expect(lines.find((l) => l.role === 'fold')?.text).toContain('还有 1 行未显示');
   });
 
   it('degradeReason=config-off / error / non-tty / ci 全部走 plain', () => {
@@ -131,6 +151,128 @@ describe('plain 路径（无洞察 / 降级）', () => {
       false,
     );
     expect(text).toContain('风险分析已跳过（超大 diff）');
+  });
+});
+
+describe('plain 折叠（v5.9 T2.2 / T2.3 · 闸门 B1 / C1）', () => {
+  /** n 行原文（plain 不走 parseDiff：内容无关折叠，只数行）。 */
+  const linesOf = (n: number): string =>
+    Array.from({ length: n }, (_, i) => `+line ${i}`).join('\n');
+
+  it('台阶自证：阈值−1 / 阈值（不折）→ 阈值+1（折 1 行）→ 60 → 850', () => {
+    // 配变异探针 M1 验证有牙：把 `raw.length <= COLLAPSED_DIFF_LINES` 改成 `<`
+    // ⇒「阈值」这一档会被多拆行、这条用例红。
+    const rolesOf = (n: number): string[] =>
+      renderApprovalLines({ ...BASE, detail: linesOf(n), insight: null }).map((l) => l.role);
+    // 阈值 − 1：不折
+    expect(rolesOf(COLLAPSED_DIFF_LINES - 1)).toEqual(['title', 'detail', 'buttons']);
+    // 阈值：不折（边界含等号）
+    expect(rolesOf(COLLAPSED_DIFF_LINES)).toEqual(['title', 'detail', 'buttons']);
+    // 阈值 + 1：折 1 行
+    const over = renderApprovalLines({
+      ...BASE,
+      detail: linesOf(COLLAPSED_DIFF_LINES + 1),
+      insight: null,
+    });
+    expect(over.map((l) => l.role)).toEqual([
+      'title',
+      ...Array.from({ length: COLLAPSED_DIFF_LINES }, () => 'detail'),
+      'fold',
+      'buttons',
+    ]);
+    expect(over.find((l) => l.role === 'fold')?.text).toContain('还有 1 行未显示');
+    // 60 行：折 60 − 12 = 48 行
+    const sixty = renderApprovalLines({ ...BASE, detail: linesOf(60), insight: null });
+    expect(sixty.filter((l) => l.role === 'detail').length).toBe(COLLAPSED_DIFF_LINES);
+    expect(sixty.find((l) => l.role === 'fold')?.text).toContain(
+      `还有 ${60 - COLLAPSED_DIFF_LINES} 行未显示`,
+    );
+    // 850 行：折 850 − 12 = 838 行；总行数 = title + 12 detail + fold + buttons = 15
+    const huge = renderApprovalLines({ ...BASE, detail: linesOf(850), insight: null });
+    expect(huge.length).toBe(COLLAPSED_DIFF_LINES + 3);
+    expect(huge.find((l) => l.role === 'fold')?.text).toContain(
+      `还有 ${850 - COLLAPSED_DIFF_LINES} 行未显示`,
+    );
+  });
+
+  it('否定面：≤ 阈值 ⇒ 仍是单行 detail（整段原样，不拆行）', () => {
+    const detail = linesOf(COLLAPSED_DIFF_LINES);
+    const lines = renderApprovalLines({ ...BASE, detail, insight: null });
+    expect(lines.map((l) => l.role)).toEqual(['title', 'detail', 'buttons']);
+    expect(lines[1]?.text).toBe(detail); // 一个字都不多、不少
+    expect(lines[1]?.text.includes('\n')).toBe(true); // 确实是「内嵌换行的单行」
+    expect(lines.some((l) => l.role === 'fold')).toBe(false);
+  });
+
+  it('折叠后前 12 行逐字保留原文（不 parseDiff / 不归一化 / 不上色 / 不挂 ⚠️）', () => {
+    const raw = Array.from({ length: 20 }, (_, i) =>
+      i % 3 === 0 ? `+add ${i}` : i % 3 === 1 ? `-del ${i}` : ` ctx ${i}`,
+    );
+    const lines = renderApprovalLines({ ...BASE, detail: raw.join('\n'), insight: null });
+    expect(lines.filter((l) => l.role === 'detail').map((l) => l.text)).toEqual(
+      raw.slice(0, COLLAPSED_DIFF_LINES),
+    );
+    // plain 不做 rich 那套 diff-add / diff-del 角色，也不挂 ⚠️
+    expect(lines.every((l) => !l.role.startsWith('diff-'))).toBe(true);
+    expect(lines.some((l) => l.text.includes('⚠️'))).toBe(false);
+  });
+
+  it('[v] 展开（fullDiff:true）→ 全文逐行；N=60 无截断', () => {
+    const detail = linesOf(60);
+    const lines = renderApprovalLines({ ...BASE, detail, insight: null, fullDiff: true });
+    expect(lines.filter((l) => l.role === 'detail').length).toBe(60);
+    expect(lines.some((l) => l.role === 'fold')).toBe(false);
+    // 行数显著增加（折叠态 15 行）
+    expect(lines.length).toBeGreaterThan(COLLAPSED_DIFF_LINES + 3);
+  });
+
+  it('[v] 展开超 500 行 → 截断并出 diffTruncated（total / limit）', () => {
+    for (const n of [600, 2000]) {
+      const lines = renderApprovalLines({
+        ...BASE,
+        detail: linesOf(n),
+        insight: null,
+        fullDiff: true,
+      });
+      expect(lines.filter((l) => l.role === 'detail').length).toBe(MAX_FULL_DIFF_LINES);
+      const fold = lines.find((l) => l.role === 'fold');
+      expect(fold?.text).toContain(`共 ${n} 行`);
+      expect(fold?.text).toContain(`仅显示前 ${MAX_FULL_DIFF_LINES} 行`);
+    }
+  });
+
+  it('shell / model 同规则（阈值内不折，超阈值折叠）', () => {
+    const small = linesOf(3);
+    for (const kind of ['shell', 'model'] as const) {
+      const lines = renderApprovalLines({ kind, summary: 's', detail: small, insight: null });
+      expect(lines.map((l) => l.role)).toEqual(['title', 'detail', 'buttons']);
+      expect(lines[1]?.text).toBe(small);
+    }
+    const big = linesOf(COLLAPSED_DIFF_LINES + 1);
+    for (const kind of ['shell', 'model'] as const) {
+      const lines = renderApprovalLines({ kind, summary: 's', detail: big, insight: null });
+      expect(lines.filter((l) => l.role === 'detail').length).toBe(COLLAPSED_DIFF_LINES);
+      expect(lines.filter((l) => l.role === 'fold').length).toBe(1);
+    }
+  });
+
+  it('双语：zh 正向含「未显示」；en 的 fold 行是英文（零 CJK）', () => {
+    // 配变异探针 M3 验证有牙：把 fold 文案写死中文 ⇒ en 这条红。
+    const detail = linesOf(20);
+    setLocale('en');
+    try {
+      const fold = renderApprovalLines({ ...BASE, detail, insight: null }).find(
+        (l) => l.role === 'fold',
+      );
+      expect(fold?.text ?? '').toContain('press v');
+      expect(fold?.text ?? '').not.toMatch(/[\u4e00-\u9fff]/);
+    } finally {
+      setLocale('zh');
+    }
+    const zhFold = renderApprovalLines({ ...BASE, detail, insight: null }).find(
+      (l) => l.role === 'fold',
+    );
+    expect(zhFold?.text ?? '').toContain('未显示');
   });
 });
 
